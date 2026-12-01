@@ -16,6 +16,7 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.monster.Zombie;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 import java.util.UUID;
@@ -70,20 +71,44 @@ public final class SwarmCooperationGameTests {
             Zombie zombie = helper.spawn(EntityType.ZOMBIE, new BlockPos(1, 1, 2));
             SwarmAgentState state = zombie.getData(SwarmAttachments.AGENT_STATE.get());
             UUID targetId = UUID.randomUUID();
+            Vec3 target = helper.absoluteVec(new Vec3(4.5, 1.0, 2.5));
             state.rememberTarget(
                     new TargetObservation(
                             targetId,
                             helper.getLevel().getGameTime(),
-                            4.5, 1.0, 2.5,
+                            target.x, target.y, target.z,
                             0.0, 0.0
                     ),
                     false
             );
             state.updateLocalPlan(
                     0, 0, SwarmRole.CHASER,
-                    4.5, 2.5,
+                    target.x, target.z,
                     0.0, 0.0
             );
+
+            BlockPos frontProbe = BlockPos.containing(
+                    zombie.getX() + SwarmConfig.NAV_OBSTACLE_LOOKAHEAD.get(),
+                    zombie.getY(),
+                    zombie.getZ()
+            );
+            if (!helper.getLevel().getBlockState(frontProbe).is(Blocks.STONE)) {
+                helper.fail("Vertical-route fixture front probe is not on the test wall: "
+                        + frontProbe);
+                return;
+            }
+            double[] lateralScales = {0.75, -0.75, 1.50, -1.50};
+            for (double scale : lateralScales) {
+                BlockPos lateralProbe = BlockPos.containing(
+                        frontProbe.getX(),
+                        zombie.getY(),
+                        zombie.getZ() + 0.5 * scale
+                );
+                if (!helper.getLevel().getBlockState(lateralProbe).is(Blocks.STONE)) {
+                    helper.fail("A lateral route was not blocked as intended: " + lateralProbe);
+                    return;
+                }
+            }
 
             SwarmApproachGoal goal = new SwarmApproachGoal(zombie);
             if (!goal.canUse()) {
