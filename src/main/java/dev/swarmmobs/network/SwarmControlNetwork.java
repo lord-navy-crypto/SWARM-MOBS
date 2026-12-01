@@ -9,6 +9,7 @@ import dev.swarmmobs.agent.SwarmAgentState;
 import dev.swarmmobs.agent.SwarmSpecialization;
 import dev.swarmmobs.agent.SwarmTaskType;
 import dev.swarmmobs.ai.SwarmAiActiveState;
+import dev.swarmmobs.ai.SwarmAiAutoUpdateService;
 import dev.swarmmobs.data.SwarmAttachments;
 import net.minecraft.world.entity.PathfinderMob;
 import net.minecraft.world.entity.EntityType;
@@ -120,9 +121,47 @@ public final class SwarmControlNetwork {
     private static boolean applyAbsoluteAction(String action, double value) {
         if (!Double.isFinite(value)) return false;
         switch (action) {
-            case "toggle_master" -> { SwarmConfig.ENABLED.set(value >= 0.5); return true; }
-            case "ai_toggle" -> { SwarmConfig.EXTERNAL_AI_ENABLED.set(value >= 0.5); if (value < 0.5) SwarmAiActiveState.clear(); return true; }
-            case "ai_active_toggle" -> { SwarmConfig.EXTERNAL_AI_ACTIVE_ENABLED.set(value >= 0.5); if (value < 0.5) SwarmAiActiveState.clear(); return true; }
+            case "toggle_master" -> {
+                boolean next = value >= 0.5;
+                SwarmConfig.ENABLED.set(next);
+                if (!next) {
+                    SwarmConfig.EXTERNAL_AI_ACTIVE_ENABLED.set(false);
+                    SwarmConfig.EXTERNAL_AI_AUTO_UPDATE_ENABLED.set(false);
+                    SwarmAiActiveState.clear();
+                    SwarmAiAutoUpdateService.resetSchedule();
+                }
+                return true;
+            }
+            case "ai_toggle" -> {
+                boolean next = value >= 0.5;
+                SwarmConfig.EXTERNAL_AI_ENABLED.set(next);
+                if (!next) {
+                    SwarmConfig.EXTERNAL_AI_ACTIVE_ENABLED.set(false);
+                    SwarmConfig.EXTERNAL_AI_AUTO_UPDATE_ENABLED.set(false);
+                    SwarmAiActiveState.clear();
+                    SwarmAiAutoUpdateService.resetSchedule();
+                }
+                return true;
+            }
+            case "ai_active_toggle" -> {
+                boolean next = value >= 0.5;
+                SwarmConfig.EXTERNAL_AI_ACTIVE_ENABLED.set(next);
+                if (!next) {
+                    SwarmConfig.EXTERNAL_AI_AUTO_UPDATE_ENABLED.set(false);
+                    SwarmAiActiveState.clear();
+                    SwarmAiAutoUpdateService.resetSchedule();
+                }
+                return true;
+            }
+            case "ai_auto_toggle" -> {
+                boolean next = value >= 0.5
+                        && SwarmConfig.ENABLED.get()
+                        && SwarmConfig.EXTERNAL_AI_ENABLED.get()
+                        && SwarmConfig.EXTERNAL_AI_ACTIVE_ENABLED.get();
+                SwarmConfig.EXTERNAL_AI_AUTO_UPDATE_ENABLED.set(next);
+                SwarmAiAutoUpdateService.resetSchedule();
+                return true;
+            }
             case "toggle_colony_engineering" -> { setZombieColonyEngineeringEnabled(value >= 0.5); return true; }
             case "toggle_engineering" -> { SwarmConfig.ZOMBIE_ENGINEERING_ENABLED.set(value >= 0.5); return true; }
             case "toggle_spider_terrain" -> { SwarmConfig.SPIDER_TERRAIN_ADAPTATION_ENABLED.set(value >= 0.5); return true; }
@@ -245,7 +284,16 @@ public final class SwarmControlNetwork {
                             .set(true, player.getServer());
                 }
             }
-            case "toggle_master" -> SwarmConfig.ENABLED.set(!SwarmConfig.ENABLED.get());
+            case "toggle_master" -> {
+                boolean next = !SwarmConfig.ENABLED.get();
+                SwarmConfig.ENABLED.set(next);
+                if (!next) {
+                    SwarmConfig.EXTERNAL_AI_ACTIVE_ENABLED.set(false);
+                    SwarmConfig.EXTERNAL_AI_AUTO_UPDATE_ENABLED.set(false);
+                    SwarmAiActiveState.clear();
+                    SwarmAiAutoUpdateService.resetSchedule();
+                }
+            }
             case "support_position_toggle" -> SwarmConfig.SUPPORT_POSITION_OPTIMIZATION_ENABLED.set(
                     !SwarmConfig.SUPPORT_POSITION_OPTIMIZATION_ENABLED.get());
 
@@ -253,8 +301,19 @@ public final class SwarmControlNetwork {
                 boolean next = !SwarmConfig.EXTERNAL_AI_ENABLED.get();
                 SwarmConfig.EXTERNAL_AI_ENABLED.set(next);
                 if (!next) {
+                    SwarmConfig.EXTERNAL_AI_ACTIVE_ENABLED.set(false);
+                    SwarmConfig.EXTERNAL_AI_AUTO_UPDATE_ENABLED.set(false);
                     SwarmAiActiveState.clear();
+                    SwarmAiAutoUpdateService.resetSchedule();
                 }
+            }
+            case "ai_auto_toggle" -> {
+                boolean next = !SwarmConfig.EXTERNAL_AI_AUTO_UPDATE_ENABLED.get()
+                        && SwarmConfig.ENABLED.get()
+                        && SwarmConfig.EXTERNAL_AI_ENABLED.get()
+                        && SwarmConfig.EXTERNAL_AI_ACTIVE_ENABLED.get();
+                SwarmConfig.EXTERNAL_AI_AUTO_UPDATE_ENABLED.set(next);
+                SwarmAiAutoUpdateService.resetSchedule();
             }
             case "ai_shadow" -> SwarmAiShadowService.request(player.serverLevel())
                     .whenComplete((decision, error) ->
@@ -467,7 +526,9 @@ public final class SwarmControlNetwork {
                 boolean next = !SwarmConfig.EXTERNAL_AI_ACTIVE_ENABLED.get();
                 SwarmConfig.EXTERNAL_AI_ACTIVE_ENABLED.set(next);
                 if (!next) {
+                    SwarmConfig.EXTERNAL_AI_AUTO_UPDATE_ENABLED.set(false);
                     SwarmAiActiveState.clear();
+                    SwarmAiAutoUpdateService.resetSchedule();
                 }
             }
 
@@ -730,7 +791,9 @@ public final class SwarmControlNetwork {
 
                 SwarmConfig.EXTERNAL_AI_ENABLED.set(false);
                 SwarmConfig.EXTERNAL_AI_ACTIVE_ENABLED.set(false);
+                SwarmConfig.EXTERNAL_AI_AUTO_UPDATE_ENABLED.set(false);
                 SwarmAiActiveState.clear();
+                SwarmAiAutoUpdateService.resetSchedule();
             }
 
             default -> {
@@ -1078,6 +1141,11 @@ public final class SwarmControlNetwork {
                 pair("metricEngineeringClaimed", (int) Math.min(Integer.MAX_VALUE, metrics.engineeringTasksClaimed())),
                 pair("metricEngineeringCompleted", (int) Math.min(Integer.MAX_VALUE, metrics.engineeringTasksCompleted())),
                 pair("aiActiveEnabled", SwarmConfig.EXTERNAL_AI_ACTIVE_ENABLED.get()),
+                pair("aiAutoUpdate", SwarmConfig.EXTERNAL_AI_AUTO_UPDATE_ENABLED.get()),
+                pair("aiAutoIntervalTicks", SwarmConfig.EXTERNAL_AI_AUTO_UPDATE_INTERVAL_TICKS.get()),
+                pair("aiActiveCapabilities", String.join(",",
+                        activeAi.plan().allowedBehaviors().stream().map(Enum::name).toList())),
+                pair("aiActiveMinGroupSize", activeAi.plan().minimumGroupSize()),
                 pair("aiActive", effectiveActiveAi),
                 pair("aiActiveMode", effectiveActiveAi
                         ? activeAi.decision().mode().name()

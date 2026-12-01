@@ -34,6 +34,10 @@ public final class SwarmAiActiveState {
         if (next.providerId().startsWith("deterministic")) {
             return;
         }
+        if (next.mode() == SwarmStrategyDecision.Mode.BASELINE) {
+            clear();
+            return;
+        }
 
         int ttl = Math.max(1, ttlTicks);
         int hold = Math.max(0, minHoldTicks);

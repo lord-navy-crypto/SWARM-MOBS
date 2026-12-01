@@ -83,6 +83,24 @@ class SwarmAiActiveStateTest {
     }
 
     @Test
+    void modelBaselineRecommendationClearsPreviouslyActiveOverlay() {
+        SwarmAiActiveState.consider(
+                decision(SwarmStrategyDecision.Mode.ENCIRCLE, 1.2, 1.0, 1.0, 1.0),
+                100L,
+                100,
+                20
+        );
+        SwarmAiActiveState.consider(
+                decision(SwarmStrategyDecision.Mode.BASELINE, 1.0, 1.0, 1.0, 1.0),
+                110L,
+                100,
+                20
+        );
+
+        assertFalse(SwarmAiActiveState.snapshot(110L).active());
+    }
+
+    @Test
     void deterministicFallbackIsNeverActivated() {
         SwarmAiActiveState.consider(
                 SwarmStrategyDecision.baseline(

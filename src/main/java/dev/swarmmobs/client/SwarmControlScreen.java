@@ -319,6 +319,19 @@ public final class SwarmControlScreen extends Screen {
         );
         y += 30;
 
+        addToggleRow(
+                leftX, y,
+                "Automatic AI refresh (opt-in)",
+                bool("aiAutoUpdate"),
+                "ai_auto_toggle"
+        );
+        addStatusRow(
+                rightX, y,
+                "Refresh interval",
+                (int) number("aiAutoIntervalTicks") + " ticks"
+        );
+        y += 30;
+
         addRenderableWidget(
                 Button.builder(
                         Component.literal("Run Strategy Recommendation"),
@@ -396,9 +409,8 @@ public final class SwarmControlScreen extends Screen {
         addRenderableWidget(
                 Button.builder(
                         Component.literal(
-                                bool("aiActiveEnabled")
-                                        ? "Active AI biases bounded high-level demand only"
-                                        : "Shadow mode: recommendations do not affect gameplay"
+                                "Capabilities=" + values.getOrDefault("aiActiveCapabilities", "none")
+                                        + " | min group=" + (int) number("aiActiveMinGroupSize")
                         ),
                         button -> {
                         }
