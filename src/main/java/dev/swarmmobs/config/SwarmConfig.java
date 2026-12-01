@@ -27,6 +27,7 @@ public final class SwarmConfig {
     public static final ModConfigSpec.IntValue FORMATION_SLOTS;
     public static final ModConfigSpec.IntValue FORMATION_SLOT_HYSTERESIS_TICKS;
     public static final ModConfigSpec.IntValue ROLE_HYSTERESIS_TICKS;
+    public static final ModConfigSpec.IntValue TACTICAL_PATTERN_HYSTERESIS_TICKS;
     public static final ModConfigSpec.DoubleValue FORMATION_RADIUS;
     public static final ModConfigSpec.DoubleValue SEPARATION_RADIUS;
     public static final ModConfigSpec.DoubleValue SEPARATION_WEIGHT;
@@ -52,6 +53,7 @@ public final class SwarmConfig {
     public static final ModConfigSpec.DoubleValue NAV_RECOVERY_LATERAL_DISTANCE;
     public static final ModConfigSpec.IntValue NAV_RECOVERY_DURATION_TICKS;
     public static final ModConfigSpec.BooleanValue NAV_OBSTACLE_AVOIDANCE_ENABLED;
+    public static final ModConfigSpec.BooleanValue SPIDER_TERRAIN_ADAPTATION_ENABLED;
     public static final ModConfigSpec.DoubleValue NAV_OBSTACLE_LOOKAHEAD;
     public static final ModConfigSpec.DoubleValue NAV_OBSTACLE_LATERAL_DISTANCE;
     public static final ModConfigSpec.IntValue NAV_OBSTACLE_HOLD_TICKS;
@@ -177,6 +179,10 @@ public final class SwarmConfig {
                 .comment("How long a different tactical responsibility must remain stable before role reassignment.")
                 .defineInRange("roleHysteresisTicks", 12, 0, 200);
 
+        TACTICAL_PATTERN_HYSTERESIS_TICKS = BUILDER
+                .comment("How long a different encounter geometry must remain supported by fresh observations before an agent changes tactical pattern.")
+                .defineInRange("tacticalPatternHysteresisTicks", 12, 0, 100);
+
         FORMATION_RADIUS = BUILDER
                 .comment("Nominal ring radius around the shared target.")
                 .defineInRange("formationRadius", 4.5, 1.5, 16.0);
@@ -276,6 +282,10 @@ public final class SwarmConfig {
         NAV_OBSTACLE_AVOIDANCE_ENABLED = BUILDER
                 .comment("Enable short-range terrain probing before issuing swarm navigation destinations.")
                 .define("navObstacleAvoidanceEnabled", true);
+
+        SPIDER_TERRAIN_ADAPTATION_ENABLED = BUILDER
+                .comment("Let Spider WallClimberNavigation use a locally verified, bounded safe wall-climb lane instead of an unnecessary horizontal detour.")
+                .define("spiderTerrainAdaptationEnabled", true);
 
         NAV_OBSTACLE_LOOKAHEAD = BUILDER
                 .comment("Forward probe and temporary detour distance, in blocks, for local obstacle avoidance.")
