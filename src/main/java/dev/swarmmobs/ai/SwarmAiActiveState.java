@@ -14,6 +14,7 @@ public final class SwarmAiActiveState {
             );
 
     private static SwarmStrategyDecision activeDecision = BASELINE;
+    private static SwarmCognitivePlan activePlan = SwarmCognitivePlan.inactive();
     private static boolean active;
     private static long activatedTick = Long.MIN_VALUE;
     private static long expiresTick = Long.MIN_VALUE;
@@ -77,13 +78,15 @@ public final class SwarmAiActiveState {
                 activatedTick,
                 expiresTick,
                 pendingDecision,
-                pendingEligibleTick
+                pendingEligibleTick,
+                active ? activePlan : SwarmCognitivePlan.inactive()
         );
     }
 
     public static synchronized void clear() {
         active = false;
         activeDecision = BASELINE;
+        activePlan = SwarmCognitivePlan.inactive();
         activatedTick = Long.MIN_VALUE;
         expiresTick = Long.MIN_VALUE;
         pendingDecision = null;
@@ -117,6 +120,7 @@ public final class SwarmAiActiveState {
     ) {
         active = true;
         activeDecision = decision.sanitized();
+        activePlan = SwarmCognitiveDirector.createPlan(activeDecision, gameTick, ttlTicks);
         activatedTick = gameTick;
         expiresTick = gameTick + Math.max(1, ttlTicks);
     }
@@ -127,7 +131,8 @@ public final class SwarmAiActiveState {
             long activatedTick,
             long expiresTick,
             SwarmStrategyDecision pendingDecision,
-            long pendingEligibleTick
+            long pendingEligibleTick,
+            SwarmCognitivePlan plan
     ) {
         public double formationRadiusMultiplier() {
             return active ? decision.formationRadiusMultiplier() : 1.0;

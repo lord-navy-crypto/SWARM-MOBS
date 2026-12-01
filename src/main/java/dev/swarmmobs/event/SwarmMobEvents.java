@@ -55,8 +55,8 @@ import dev.swarmmobs.algorithm.TargetPredictionPolicy;
 import dev.swarmmobs.algorithm.TargetRelayPolicy;
 import dev.swarmmobs.ai.SwarmAiActiveState;
 import dev.swarmmobs.ai.SwarmAiControlPolicy;
-import dev.swarmmobs.ai.SwarmAiRoleBiasPolicy;
-import dev.swarmmobs.ai.SwarmAiTaskDemandPolicy;
+import dev.swarmmobs.ai.SwarmCognitiveBehavior;
+import dev.swarmmobs.ai.SwarmCognitiveDirector;
 import dev.swarmmobs.config.SwarmConfig;
 import dev.swarmmobs.data.SwarmAttachments;
 import dev.swarmmobs.debug.SwarmDebugParticles;
@@ -330,13 +330,15 @@ public final class SwarmMobEvents {
                 composition
         );
 
-        if (activeStrategy != null && activeStrategy.active()) {
-            candidateRole = SwarmAiRoleBiasPolicy.apply(
-                    activeStrategy.decision().mode(),
+        if (activeStrategy != null) {
+            candidateRole = SwarmCognitiveDirector.adjustRole(
+                    activeStrategy.plan(),
                     profile.archetype(),
                     candidateRole,
                     assignedSlot,
-                    composition
+                    composition,
+                    gameTick,
+                    tacticalNeighbors.size() + 1
             );
         }
 
@@ -354,18 +356,31 @@ public final class SwarmMobEvents {
                         state.engagementMode(), tacticalNeighbors.size());
         if (!optimizeSupport) state.clearSupportPositionSide();
 
+        int cognitiveGroupSize = tacticalNeighbors.size() + 1;
         double aiFormationMultiplier = activeStrategy == null
                 ? 1.0
-                : activeStrategy.formationRadiusMultiplier();
+                : SwarmCognitiveDirector.multiplier(
+                        activeStrategy.plan(), SwarmCognitiveBehavior.FORMATION_CONTROL,
+                        activeStrategy.plan().decision().formationRadiusMultiplier(),
+                        gameTick, cognitiveGroupSize);
         double aiSeparationMultiplier = activeStrategy == null
                 ? 1.0
-                : activeStrategy.separationMultiplier();
+                : SwarmCognitiveDirector.multiplier(
+                        activeStrategy.plan(), SwarmCognitiveBehavior.FORMATION_CONTROL,
+                        activeStrategy.plan().decision().separationMultiplier(),
+                        gameTick, cognitiveGroupSize);
         double aiCohesionMultiplier = activeStrategy == null
                 ? 1.0
-                : activeStrategy.cohesionMultiplier();
+                : SwarmCognitiveDirector.multiplier(
+                        activeStrategy.plan(), SwarmCognitiveBehavior.FORMATION_CONTROL,
+                        activeStrategy.plan().decision().cohesionMultiplier(),
+                        gameTick, cognitiveGroupSize);
         double aiSearchRadiusMultiplier = activeStrategy == null
                 ? 1.0
-                : activeStrategy.searchRadiusMultiplier();
+                : SwarmCognitiveDirector.multiplier(
+                        activeStrategy.plan(), SwarmCognitiveBehavior.SEARCH_COVERAGE,
+                        activeStrategy.plan().decision().searchRadiusMultiplier(),
+                        gameTick, cognitiveGroupSize);
 
         boolean searchMode = !selection.direct()
                 && confidence < SwarmConfig.SEARCH_CONFIDENCE_THRESHOLD.get();
@@ -439,11 +454,13 @@ public final class SwarmMobEvents {
                     state.currentTask(),
                     task -> {
                         double demand = SwarmTaskDemandPolicy.demand(task, demandSignals);
-                        if (activeStrategy != null && activeStrategy.active()) {
-                            demand = SwarmAiTaskDemandPolicy.apply(
+                        if (activeStrategy != null) {
+                            demand = SwarmCognitiveDirector.adjustTaskDemand(
+                                    activeStrategy.plan(),
                                     demand,
-                                    activeStrategy.decision().mode(),
-                                    task
+                                    task,
+                                    gameTick,
+                                    localGroupSize
                             );
                         }
                         return SwarmTaskSaturationPolicy.adjustedDemand(

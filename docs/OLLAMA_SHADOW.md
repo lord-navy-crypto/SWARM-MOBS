@@ -164,3 +164,19 @@ The active overlay has:
 - immediate clear when active mode or the AI provider is disabled.
 
 It still cannot provide exact coordinates, choose path nodes, issue attacks, bypass collision/walkability, or replace species-specific vanilla combat handoff.
+
+
+## Cognitive director integration — v0.11 foundation
+
+The active strategy overlay now carries an immutable `SwarmCognitivePlan` created once when a strategy is activated or refreshed. The entity planner consumes that same plan through `SwarmCognitiveDirector`; it does not call Ollama or allocate a new plan per mob.
+
+The behavior registry grants each high-level mode only the behavior classes it is allowed to influence:
+
+- ENCIRCLE and CONCENTRATE: task allocation, narrow role selection, and formation control.
+- REGROUP: task allocation and formation control.
+- SEARCH: task allocation, formation control, and search coverage.
+- BASELINE: no AI gameplay influence.
+
+Plans are bounded by activation/expiry ticks and local group size. A solo entity cannot receive a group coordination bias. Species specialist archetypes remain authoritative through the existing role policy. If a plan is absent, expired, too small for its scope, or does not permit a behavior, the deterministic value is used unchanged.
+
+This is a policy-integration milestone, not a claim that the model performs 3D pathfinding. World collision, path validation, navigation commands, and Minecraft entity access remain on the logical server thread and under the existing deterministic navigation engine.

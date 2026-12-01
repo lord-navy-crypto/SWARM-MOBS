@@ -24,9 +24,12 @@ class SwarmAiActiveStateTest {
         var active = SwarmAiActiveState.snapshot(120L);
         assertTrue(active.active());
         assertEquals(1.2, active.formationRadiusMultiplier(), 1.0e-9);
+        assertEquals(SwarmStrategyDecision.Mode.ENCIRCLE, active.plan().mode());
+        assertTrue(active.plan().isApplicable(120L, 2));
 
         var expired = SwarmAiActiveState.snapshot(140L);
         assertFalse(expired.active());
+        assertFalse(expired.plan().isApplicable(140L, 2));
         assertEquals(1.0, expired.formationRadiusMultiplier(), 1.0e-9);
         assertEquals(1.0, expired.separationMultiplier(), 1.0e-9);
         assertEquals(1.0, expired.cohesionMultiplier(), 1.0e-9);
