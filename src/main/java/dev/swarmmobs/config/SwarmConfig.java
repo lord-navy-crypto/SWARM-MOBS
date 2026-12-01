@@ -57,6 +57,7 @@ public final class SwarmConfig {
     public static final ModConfigSpec.DoubleValue NAV_OBSTACLE_LOOKAHEAD;
     public static final ModConfigSpec.DoubleValue NAV_OBSTACLE_LATERAL_DISTANCE;
     public static final ModConfigSpec.IntValue NAV_OBSTACLE_HOLD_TICKS;
+    public static final ModConfigSpec.IntValue NAV_OBSTACLE_PROBE_INTERVAL_TICKS;
     public static final ModConfigSpec.DoubleValue NAV_OBSTACLE_ARRIVAL_TOLERANCE;
     public static final ModConfigSpec.BooleanValue NAV_WALKABILITY_ENABLED;
     public static final ModConfigSpec.IntValue NAV_MAX_PROBE_DROP_BLOCKS;
@@ -298,6 +299,10 @@ public final class SwarmConfig {
         NAV_OBSTACLE_HOLD_TICKS = BUILDER
                 .comment("Minimum time an obstacle detour is held to avoid left/right oscillation near obstacle edges.")
                 .defineInRange("navObstacleHoldTicks", 12, 0, 100);
+
+        NAV_OBSTACLE_PROBE_INTERVAL_TICKS = BUILDER
+                .comment("Minimum ticks between local obstacle probes while the destination is stable. A destination shift of one block triggers an immediate recheck.")
+                .defineInRange("navObstacleProbeIntervalTicks", 6, 1, 20);
 
         NAV_OBSTACLE_ARRIVAL_TOLERANCE = BUILDER
                 .comment("Distance from a temporary obstacle-detour waypoint that releases the detour early.")

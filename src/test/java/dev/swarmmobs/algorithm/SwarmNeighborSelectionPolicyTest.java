@@ -1,6 +1,7 @@
 package dev.swarmmobs.algorithm;
 
 import org.junit.jupiter.api.Test;
+import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -91,4 +92,44 @@ class SwarmNeighborSelectionPolicyTest {
         assertEquals(List.of("edge"), selected.movement().stream().map(Peer::name).toList());
         assertEquals(List.of("edge"), selected.communication().stream().map(Peer::name).toList());
     }
+
+    @Test
+    void stableTiesKeepOriginalCandidateOrder() {
+        var selected = SwarmNeighborSelectionPolicy.select(
+                List.of(
+                        new Peer("first", 1.0),
+                        new Peer("second", 1.0),
+                        new Peer("third", 1.0),
+                        new Peer("farther", 2.0)
+                ),
+                Peer::distanceSquared,
+                10.0,
+                10.0,
+                2,
+                true
+        );
+        assertEquals(List.of("first", "second"),
+                selected.movement().stream().map(Peer::name).toList());
+        assertEquals(List.of("first", "second"),
+                selected.communication().stream().map(Peer::name).toList());
+    }
+
+    @Test
+    void denseCandidateSetRetainsOnlyTheNearestBoundedSubset() {
+        List<Peer> candidates = new ArrayList<>();
+        for (int index = 999; index >= 0; index--) {
+            candidates.add(new Peer("peer-" + index, index));
+        }
+
+        var selected = SwarmNeighborSelectionPolicy.select(
+                candidates, Peer::distanceSquared, 1000.0, 1000.0, 12, true);
+
+        assertEquals(12, selected.movement().size());
+        assertEquals(12, selected.communication().size());
+        for (int index = 0; index < 12; index++) {
+            assertEquals("peer-" + index, selected.movement().get(index).name());
+            assertEquals("peer-" + index, selected.communication().get(index).name());
+        }
+    }
+
 }

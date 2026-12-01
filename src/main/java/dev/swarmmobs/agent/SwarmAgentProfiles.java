@@ -11,6 +11,10 @@ import net.minecraft.world.entity.PathfinderMob;
  * capability mapping so movement coordination does not replace vanilla combat.
  */
 public final class SwarmAgentProfiles {
+    private static final SwarmAgentProfile ASSAULT = SwarmAgentProfile.assault();
+    private static final SwarmAgentProfile RANGED_SUPPORT = SwarmAgentProfile.rangedSupport();
+    private static final SwarmAgentProfile FLANKER = SwarmAgentProfile.flanker();
+    private static final SwarmAgentProfile BREACHER = SwarmAgentProfile.breacher();
 
     public static boolean isSupported(PathfinderMob mob) {
         return mob != null && isSupportedType(mob.getType());
@@ -24,16 +28,10 @@ public final class SwarmAgentProfiles {
     }
 
     public static SwarmAgentProfile profile(PathfinderMob mob) {
-        if (mob.getType() == EntityType.SKELETON) {
-            return SwarmAgentProfile.rangedSupport();
-        }
-        if (mob.getType() == EntityType.SPIDER) {
-            return SwarmAgentProfile.flanker();
-        }
-        if (mob.getType() == EntityType.CREEPER) {
-            return SwarmAgentProfile.breacher();
-        }
-        return SwarmAgentProfile.assault();
+        if (mob.getType() == EntityType.SKELETON) return RANGED_SUPPORT;
+        if (mob.getType() == EntityType.SPIDER) return FLANKER;
+        if (mob.getType() == EntityType.CREEPER) return BREACHER;
+        return ASSAULT;
     }
 
     public static SwarmRole tacticalRole(

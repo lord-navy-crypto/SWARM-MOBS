@@ -1,0 +1,32 @@
+# SWARM-MOBS Performance Budgets
+
+## Runtime rules
+
+- All Minecraft world, entity, navigation, and attachment reads/writes remain on the logical server thread. Do not move `Level`, `Entity`, `PathNavigation`, or mutable attachment access to worker threads.
+- Parallelize independent development and CI work (source review, pure-policy tests, documentation checks). Runtime parallel computation is only appropriate for immutable snapshots; results must be validated and applied back on the server thread.
+- Planning is already staggered per mob by `PLAN_INTERVAL_TICKS`; preserve that behavior.
+- Local peer selection is capped by `MAX_NEIGHBORS`. Selection must not copy and fully sort a dense candidate list.
+- Path-evidence requests remain bounded by `NAV_PATH_EVIDENCE_BUDGET_PER_TICK`.
+- Obstacle terrain probes run at most once per configured interval while a destination is stable. A destination shift of at least one block triggers an immediate probe. A deferred probe does not advance the cadence clock.
+- Species capability and locomotion profiles are immutable shared values; do not allocate a new profile on every neighbor lookup.
+- Terrain support checks short-circuit on the first valid support block and do not allocate per-probe scratch arrays.
+
+## Current defaults and guardrails
+
+| Control | Default | Guardrail |
+|---|---:|---|
+| Planner interval | 6 ticks | Per-mob staggered schedule |
+| Maximum neighbors | 12 | Configured cap |
+| Path-evidence budget | 96 queries/tick | Shared per-level quota |
+| Obstacle probe interval | 6 ticks | Immediate on >=1 block destination shift |
+| Obstacle lateral candidates | 4 | Fixed-size candidate set |
+
+## Validation
+
+1. Run JUnit tests for bounded top-k selection, stable tie ordering, and obstacle-probe cadence.
+2. Run NeoForge Runtime GameTests to validate that cadence changes do not break navigation acceptance, obstacle detours, or Spider native climbing.
+3. Compare equivalent scenes before/after with the same world seed, entity count, view distance, and server settings.
+4. Use Minecraft's debug profiler (F3+L) with supported mobs present. Inspect server-side entity tick and custom profiler sections.
+5. Use a short Java Flight Recorder capture for CPU samples, thread load, allocation pressure, and GC pauses. Do not infer performance from compile time alone.
+
+No CPU/TPS percentage improvement is claimed until an equivalent in-game profile has been captured and compared.

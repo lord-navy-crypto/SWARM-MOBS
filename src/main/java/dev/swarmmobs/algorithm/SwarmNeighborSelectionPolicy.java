@@ -1,19 +1,20 @@
 package dev.swarmmobs.algorithm;
 
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
 import java.util.function.ToDoubleFunction;
 
 /**
- * Selects movement and communication peers from one sorted neighborhood scan.
+ * Selects movement and communication peers from one neighborhood scan.
  *
- * Each channel applies its own radius and neighbor cap, preserving the old
- * independent nearest-neighbor behavior without querying the entity index twice.
+ * A stable bounded top-k pass retains only the nearest capped candidates.
+ * This avoids copying and sorting a potentially large dense-world candidate
+ * list while preserving the independent radius/cap semantics of both channels.
  */
 public final class SwarmNeighborSelectionPolicy {
     public record Selection<T>(List<T> movement, List<T> communication) {}
 
+    @SuppressWarnings("unchecked")
     public static <T> Selection<T> select(
             List<T> candidates,
             ToDoubleFunction<T> distanceSquared,
@@ -23,36 +24,60 @@ public final class SwarmNeighborSelectionPolicy {
             boolean communicationEnabled
     ) {
         int cap = Math.max(0, maxNeighbors);
-        if (cap == 0 || candidates.isEmpty()) {
+        if (cap == 0 || candidates == null || candidates.isEmpty()) {
             return new Selection<>(List.of(), List.of());
         }
 
-        List<T> ordered = new ArrayList<>(candidates);
-        ordered.sort(Comparator.comparingDouble(distanceSquared));
+        Object[] nearest = new Object[cap];
+        double[] nearestDistances = new double[cap];
+        int nearestCount = 0;
 
-        double movementRangeSquared = Math.max(0.0, movementRadius) * Math.max(0.0, movementRadius);
-        double communicationRangeSquared = Math.max(0.0, communicationRadius) * Math.max(0.0, communicationRadius);
-        List<T> movement = new ArrayList<>(Math.min(cap, ordered.size()));
+        for (T candidate : candidates) {
+            if (candidate == null) continue;
+            double distance = distanceSquared.applyAsDouble(candidate);
+            if (!Double.isFinite(distance) || distance < 0.0) continue;
+
+            // Insert after equal distances to preserve stable input ordering.
+            int insertion = 0;
+            while (insertion < nearestCount
+                    && nearestDistances[insertion] <= distance) {
+                insertion++;
+            }
+            if (insertion >= cap) continue;
+
+            int nextCount = Math.min(cap, nearestCount + 1);
+            for (int index = nextCount - 1; index > insertion; index--) {
+                nearest[index] = nearest[index - 1];
+                nearestDistances[index] = nearestDistances[index - 1];
+            }
+            nearest[insertion] = candidate;
+            nearestDistances[insertion] = distance;
+            nearestCount = nextCount;
+        }
+
+        double movementRange = Math.max(0.0, movementRadius);
+        double movementRangeSquared = movementRange * movementRange;
+        double communicationRange = Math.max(0.0, communicationRadius);
+        double communicationRangeSquared = communicationRange * communicationRange;
+
+        List<T> movement = new ArrayList<>(nearestCount);
         List<T> communication = communicationEnabled
-                ? new ArrayList<>(Math.min(cap, ordered.size()))
+                ? new ArrayList<>(nearestCount)
                 : List.of();
 
-        for (T candidate : ordered) {
-            double distance = distanceSquared.applyAsDouble(candidate);
-            if (!Double.isFinite(distance) || distance < 0.0) {
-                continue;
-            }
-            if (movement.size() < cap && distance <= movementRangeSquared) {
-                movement.add(candidate);
-            }
-            if (communicationEnabled && communication.size() < cap && distance <= communicationRangeSquared) {
+        for (int index = 0; index < nearestCount; index++) {
+            T candidate = (T) nearest[index];
+            double distance = nearestDistances[index];
+            if (distance <= movementRangeSquared) movement.add(candidate);
+            if (communicationEnabled && distance <= communicationRangeSquared) {
                 communication.add(candidate);
             }
-            if (movement.size() == cap && (!communicationEnabled || communication.size() == cap)) {
-                break;
-            }
         }
-        return new Selection<>(List.copyOf(movement), List.copyOf(communication));
+
+        return new Selection<>(
+                List.copyOf(movement),
+                communicationEnabled ? List.copyOf(communication) : List.of()
+        );
     }
 
     private SwarmNeighborSelectionPolicy() {}

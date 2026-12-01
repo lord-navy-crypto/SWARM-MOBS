@@ -15,6 +15,10 @@ class SwarmSpeciesNavigationPolicyTest {
         assertTrue(skeleton.congestionPenaltyScale() > zombie.congestionPenaltyScale());
         assertTrue(spider.recoveryLateralScale() > zombie.recoveryLateralScale());
         assertTrue(creeper.failureMemoryTicks() > spider.failureMemoryTicks());
+        assertSame(zombie, SwarmSpeciesNavigationPolicy.profile(SwarmAgentArchetype.ASSAULT));
+        assertSame(skeleton, SwarmSpeciesNavigationPolicy.profile(SwarmAgentArchetype.RANGED_SUPPORT));
+        assertSame(spider, SwarmSpeciesNavigationPolicy.profile(SwarmAgentArchetype.FLANKER));
+        assertSame(creeper, SwarmSpeciesNavigationPolicy.profile(SwarmAgentArchetype.BREACHER));
     }
 
     @Test void allProfilesRemainWithinPositiveBoundedValues() {

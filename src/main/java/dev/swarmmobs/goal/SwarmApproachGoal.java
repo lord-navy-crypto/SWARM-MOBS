@@ -30,7 +30,7 @@ import dev.swarmmobs.algorithm.SwarmCrowdWaypointWorldPolicy;
 import dev.swarmmobs.algorithm.SwarmCreeperHandoffPolicy;
 import dev.swarmmobs.algorithm.SwarmObstacleAvoidancePolicy;
 import dev.swarmmobs.algorithm.SwarmObstacleHoldPolicy;
-import dev.swarmmobs.algorithm.SwarmTerrainSupportPolicy;
+import dev.swarmmobs.algorithm.SwarmObstacleProbeCadencePolicy;
 import dev.swarmmobs.algorithm.SwarmCombatPlanner.Vec2;
 import dev.swarmmobs.algorithm.TargetObservation;
 import dev.swarmmobs.config.SwarmConfig;
@@ -59,6 +59,8 @@ import java.util.UUID;
  * vanilla ranged-combat goals can take over.
  */
 public final class SwarmApproachGoal extends Goal {
+    private static final double[] OBSTACLE_LATERAL_SCALES = {0.75, -0.75, 1.50, -1.50};
+
     // Combat bridges own priority 0 only inside their bounded engagement
     // envelopes; the swarm MOVE goal remains responsible for approach outside.
     private final PathfinderMob mob;
@@ -98,6 +100,9 @@ public final class SwarmApproachGoal extends Goal {
     private double obstacleDetourX;
     private double obstacleDetourZ;
     private long obstacleDetourUntilTick = Long.MIN_VALUE;
+    private long lastObstacleProbeTick = Long.MIN_VALUE;
+    private double lastObstacleProbeDestinationX;
+    private double lastObstacleProbeDestinationZ;
 
     public SwarmApproachGoal(PathfinderMob mob) {
         this.mob = mob;
@@ -266,6 +271,7 @@ public final class SwarmApproachGoal extends Goal {
         recoveryUntilTick = Long.MIN_VALUE;
         obstacleDetourActive = false;
         obstacleDetourUntilTick = Long.MIN_VALUE;
+        lastObstacleProbeTick = Long.MIN_VALUE;
         activeEpisodeKnown = false;
         activeEpisodeTarget = null;
         activeEpisodeMode = null;
@@ -302,6 +308,7 @@ public final class SwarmApproachGoal extends Goal {
         recoveryUntilTick = Long.MIN_VALUE;
         obstacleDetourActive = false;
         obstacleDetourUntilTick = Long.MIN_VALUE;
+        lastObstacleProbeTick = Long.MIN_VALUE;
         commandIssued = false;
         lastCommandTick = Long.MIN_VALUE;
         lastRejectedTick = Long.MIN_VALUE;
@@ -450,10 +457,14 @@ public final class SwarmApproachGoal extends Goal {
         if (!recoveryActive && mob.level() instanceof ServerLevel level) {
             long gameTick = level.getGameTime();
 
-            if (!SwarmConfig.NAV_OBSTACLE_AVOIDANCE_ENABLED.get()
-                    && obstacleDetourActive) {
-                obstacleDetourActive = false;
-                obstacleDetourUntilTick = Long.MIN_VALUE;
+            boolean obstacleAvoidanceEnabled =
+                    SwarmConfig.NAV_OBSTACLE_AVOIDANCE_ENABLED.get();
+            if (!obstacleAvoidanceEnabled) {
+                lastObstacleProbeTick = Long.MIN_VALUE;
+                if (obstacleDetourActive) {
+                    obstacleDetourActive = false;
+                    obstacleDetourUntilTick = Long.MIN_VALUE;
+                }
             }
 
             if (obstacleDetourActive) {
@@ -475,7 +486,15 @@ public final class SwarmApproachGoal extends Goal {
                 }
             }
 
-            if (!obstacleDetourActive && SwarmConfig.NAV_OBSTACLE_AVOIDANCE_ENABLED.get()) {
+            if (!obstacleDetourActive && obstacleAvoidanceEnabled
+                    && SwarmObstacleProbeCadencePolicy.shouldProbe(
+                            gameTick,
+                            lastObstacleProbeTick,
+                            lastObstacleProbeDestinationX,
+                            lastObstacleProbeDestinationZ,
+                            state.destinationX(),
+                            state.destinationZ(),
+                            SwarmConfig.NAV_OBSTACLE_PROBE_INTERVAL_TICKS.get())) {
                 var avoidance = localObstacleAvoidance(
                         level,
                         new Vec2(mob.getX(), mob.getZ()),
@@ -484,10 +503,12 @@ public final class SwarmApproachGoal extends Goal {
                 );
                 if (avoidance == null) {
                     // Evidence budget denied this entire detour episode.
-                    // Preserve the existing movement command; submitting a
-                    // direct unverified path would defeat the quota.
+                    // Do not advance the probe clock: retry when budget is available.
                     return;
                 }
+                lastObstacleProbeTick = gameTick;
+                lastObstacleProbeDestinationX = state.destinationX();
+                lastObstacleProbeDestinationZ = state.destinationZ();
                 if (avoidance.active()) {
                     obstacleDetourActive = true;
                     obstacleDetourX = avoidance.waypoint().x();
@@ -648,17 +669,19 @@ public final class SwarmApproachGoal extends Goal {
             return new SwarmObstacleAvoidancePolicy.Avoidance(destination, false, 0);
         }
 
-        double[] lateralScales = {0.75, -0.75, 1.50, -1.50};
-        List<Vec2> candidatePoints = new ArrayList<>(lateralScales.length);
-        boolean[] blockedCandidates = new boolean[lateralScales.length];
-        for (int i = 0; i < lateralScales.length; i++) {
-            Vec2 candidate = frontProbe.add(left.scale(lateralDistance * lateralScales[i]));
+        List<Vec2> candidatePoints = new ArrayList<>(OBSTACLE_LATERAL_SCALES.length);
+        boolean[] blockedCandidates = new boolean[OBSTACLE_LATERAL_SCALES.length];
+        boolean hasUnblockedCandidate = false;
+        for (int i = 0; i < OBSTACLE_LATERAL_SCALES.length; i++) {
+            Vec2 candidate = frontProbe.add(
+                    left.scale(lateralDistance * OBSTACLE_LATERAL_SCALES[i]));
             candidatePoints.add(candidate);
             blockedCandidates[i] = isProbeBlocked(level, candidate.x(), candidate.z())
                     || SwarmRouteFailureRegistry.shouldAvoid(level,
                             BlockPos.containing(candidate.x(), mob.getY(), candidate.z()),
                             gameTick, speciesProfile.repeatedFailureThreshold(),
                             speciesProfile.failureMemoryTicks());
+            if (!blockedCandidates[i]) hasUnblockedCandidate = true;
         }
         // A blocked candidate never calls createPath. Reserving all four slots
         // wastes the shared per-tick budget and can starve viable candidates.
@@ -677,11 +700,7 @@ public final class SwarmApproachGoal extends Goal {
         }
         // No open candidate can be chosen if the entire detour is blocked.
         // Avoid an additional entity-index scan in that common wall case.
-        // Otherwise one peer snapshot covers all candidates.
-        if (requiredPathQueries == 0) {
-            SwarmPathBudgetRegistry.cancel(level, mob);
-        }
-        List<Vec2> congestionPeers = SwarmPathProbePolicy.requiredQueries(blockedCandidates, true) == 0
+        List<Vec2> congestionPeers = !hasUnblockedCandidate
                 ? List.of()
                 : findCongestionPeers(level, self, candidatePoints);
         double congestionRadius = SwarmConfig.NAV_LOCAL_CONGESTION_RADIUS.get();
@@ -690,8 +709,8 @@ public final class SwarmApproachGoal extends Goal {
         int unreachableCount = 0;
         int pathQueries = 0;
 
-        for (int i = 0; i < lateralScales.length; i++) {
-            double lateralOffset = lateralDistance * lateralScales[i];
+        for (int i = 0; i < OBSTACLE_LATERAL_SCALES.length; i++) {
+            double lateralOffset = lateralDistance * OBSTACLE_LATERAL_SCALES[i];
             Vec2 candidate = candidatePoints.get(i);
             boolean blocked = blockedCandidates[i];
             if (blocked) blockedCount++;
@@ -864,18 +883,16 @@ public final class SwarmApproachGoal extends Goal {
         }
 
         int maxDrop = SwarmConfig.NAV_MAX_PROBE_DROP_BLOCKS.get();
-        boolean[] supportByDropDepth = new boolean[maxDrop + 1];
         for (int depth = 0; depth <= maxDrop; depth++) {
             BlockPos supportPos = BlockPos.containing(x, minY - 1 - depth, z);
-            supportByDropDepth[depth] =
+            boolean supported =
                     !level.getBlockState(supportPos).getCollisionShape(level, supportPos).isEmpty()
                             || level.getFluidState(supportPos).is(FluidTags.WATER);
+            if (supported) return false;
         }
 
-        return !SwarmTerrainSupportPolicy.hasSupport(
-                supportByDropDepth,
-                maxDrop
-        );
+        // No per-probe boolean[] allocation; stop at the first valid support.
+        return true;
     }
 
     private SwarmNavigationRecoveryPolicy.Recovery chooseRecoveryWaypoint(
