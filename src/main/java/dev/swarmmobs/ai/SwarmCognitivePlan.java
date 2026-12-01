@@ -1,5 +1,6 @@
 package dev.swarmmobs.ai;
 
+import java.util.EnumSet;
 import java.util.Set;
 
 /**
@@ -30,9 +31,18 @@ public record SwarmCognitivePlan(
                 ? SwarmStrategyDecision.baseline("unknown", "Missing strategy decision.")
                 : decision.sanitized();
         minimumGroupSize = Math.max(1, Math.min(64, minimumGroupSize));
-        allowedBehaviors = allowedBehaviors == null
-                ? Set.of()
-                : Set.copyOf(allowedBehaviors);
+        EnumSet<SwarmCognitiveBehavior> safeBehaviors =
+                EnumSet.noneOf(SwarmCognitiveBehavior.class);
+        if (allowedBehaviors != null) {
+            Set<SwarmCognitiveBehavior> registered =
+                    SwarmBehaviorRegistry.allowedBehaviors(decision.mode());
+            for (SwarmCognitiveBehavior behavior : allowedBehaviors) {
+                if (registered.contains(behavior)) {
+                    safeBehaviors.add(behavior);
+                }
+            }
+        }
+        allowedBehaviors = Set.copyOf(safeBehaviors);
     }
 
     public static SwarmCognitivePlan inactive() {

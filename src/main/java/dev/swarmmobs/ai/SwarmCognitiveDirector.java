@@ -13,7 +13,7 @@ import dev.swarmmobs.agent.SwarmTaskType;
  * It never reads the Minecraft world or performs navigation itself.
  */
 public final class SwarmCognitiveDirector {
-    private static final int MAX_PLAN_TTL_TICKS = 1200;
+    private static final int MAX_PLAN_TTL_TICKS = 2400;
 
     public static SwarmCognitivePlan createPlan(
             SwarmStrategyDecision rawDecision,

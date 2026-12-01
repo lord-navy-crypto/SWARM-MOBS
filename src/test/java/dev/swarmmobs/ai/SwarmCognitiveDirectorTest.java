@@ -97,14 +97,27 @@ class SwarmCognitiveDirectorTest {
     }
 
     @Test
-    void planTtlIsClampedToTwelveHundredTicksMaximum() {
+    void planTtlIsClampedToTwentyFourHundredTicksMaximum() {
         SwarmCognitivePlan plan = SwarmCognitiveDirector.createPlan(
                 decision(SwarmStrategyDecision.Mode.SEARCH),
                 100L,
                 Integer.MAX_VALUE
         );
 
-        assertEquals(1300L, plan.expiresAtTick());
+        assertEquals(2500L, plan.expiresAtTick());
+    }
+
+    @Test
+    void constructorCannotGrantCapabilitiesOutsideTheRegistry() {
+        SwarmCognitivePlan plan = new SwarmCognitivePlan(
+                decision(SwarmStrategyDecision.Mode.ENCIRCLE),
+                100L,
+                200L,
+                2,
+                java.util.Set.of(SwarmCognitiveBehavior.SEARCH_COVERAGE)
+        );
+
+        assertFalse(plan.allows(SwarmCognitiveBehavior.SEARCH_COVERAGE));
     }
 
     private static SwarmStrategyDecision decision(SwarmStrategyDecision.Mode mode) {

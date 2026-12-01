@@ -122,7 +122,7 @@ public final class SwarmAiActiveState {
         activeDecision = decision.sanitized();
         activePlan = SwarmCognitiveDirector.createPlan(activeDecision, gameTick, ttlTicks);
         activatedTick = gameTick;
-        expiresTick = gameTick + Math.max(1, ttlTicks);
+        expiresTick = activePlan.expiresAtTick();
     }
 
     public record Snapshot(

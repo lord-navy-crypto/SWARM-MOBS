@@ -170,7 +170,7 @@ It still cannot provide exact coordinates, choose path nodes, issue attacks, byp
 
 The active strategy overlay now carries an immutable `SwarmCognitivePlan` created once when a strategy is activated or refreshed. The entity planner consumes that same plan through `SwarmCognitiveDirector`; it does not call Ollama or allocate a new plan per mob.
 
-The behavior registry grants each high-level mode only the behavior classes it is allowed to influence:
+The behavior registry grants each high-level mode only the behavior classes it is allowed to influence. Plan lifetime is clamped to the existing server-config maximum of 2,400 ticks:
 
 - ENCIRCLE and CONCENTRATE: task allocation, narrow role selection, and formation control.
 - REGROUP: task allocation and formation control.
