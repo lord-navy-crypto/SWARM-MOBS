@@ -43,6 +43,8 @@ neoForge {
             systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
             // Fixture isolation: don't auto-enable destructive colony jobs in GameTests.
             systemProperty 'swarmmobs.gametest', 'true'
+            systemProperty 'swarmmobs.gametest.focused',
+                    (project.findProperty('swarmGameTestFocused') ?: 'false').toString()
         }
     }
 

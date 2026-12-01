@@ -2,6 +2,7 @@ package dev.swarmmobs.agent;
 
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.PathfinderMob;
+import net.minecraft.world.entity.monster.Zombie;
 
 /**
  * Capability mapping for supported heterogeneous swarm members.
@@ -32,6 +33,12 @@ public final class SwarmAgentProfiles {
         if (mob.getType() == EntityType.SPIDER) return FLANKER;
         if (mob.getType() == EntityType.CREEPER) return BREACHER;
         return ASSAULT;
+    }
+
+    public static SwarmZombieVariant zombieVariant(PathfinderMob mob) {
+        return mob instanceof Zombie
+                ? SwarmZombieVariantPolicy.forEntity(mob.getUUID())
+                : SwarmZombieVariant.GENERALIST;
     }
 
     public static SwarmRole tacticalRole(

@@ -2,6 +2,7 @@ package dev.swarmmobs.algorithm;
 
 import dev.swarmmobs.agent.SwarmAgentArchetype;
 import dev.swarmmobs.agent.SwarmTaskType;
+import dev.swarmmobs.agent.SwarmZombieVariant;
 
 import java.util.UUID;
 import java.util.function.ToDoubleFunction;
@@ -24,6 +25,21 @@ public final class SwarmDivisionOfLaborPolicy {
             double normalizedDistance,
             boolean combatBusy
     ) {
+        return choose(entityId, archetype, currentTask, demandProvider,
+                experienceProvider, normalizedDistance, combatBusy,
+                SwarmZombieVariant.GENERALIST);
+    }
+
+    public static Assignment choose(
+            UUID entityId,
+            SwarmAgentArchetype archetype,
+            SwarmTaskType currentTask,
+            ToDoubleFunction<SwarmTaskType> demandProvider,
+            ToDoubleFunction<SwarmTaskType> experienceProvider,
+            double normalizedDistance,
+            boolean combatBusy,
+            SwarmZombieVariant variant
+    ) {
         SwarmTaskType bestTask = SwarmTaskType.RESERVE;
         double bestUtility = Double.NEGATIVE_INFINITY;
         double bestDemand = 0.0;
@@ -41,8 +57,8 @@ public final class SwarmDivisionOfLaborPolicy {
                     normalizedDistance,
                     combatBusy
             );
-            var bid = SwarmTaskBidPolicy.bid(candidate, task, demand);
-            double capability = SwarmTaskBidPolicy.capability(archetype, task);
+            var bid = SwarmTaskBidPolicy.bid(candidate, task, demand, variant);
+            double capability = SwarmTaskBidPolicy.capability(archetype, task, variant);
             double threshold = SwarmTaskBidPolicy.responseThreshold(entityId, task, capability);
 
             if (bid.utility() > bestUtility

@@ -2,6 +2,7 @@ package dev.swarmmobs.algorithm;
 
 import dev.swarmmobs.agent.SwarmAgentArchetype;
 import dev.swarmmobs.agent.SwarmTaskType;
+import dev.swarmmobs.agent.SwarmZombieVariant;
 
 import java.util.List;
 import java.util.UUID;
@@ -28,11 +29,20 @@ public final class SwarmTaskBidPolicy {
             SwarmTaskType task,
             double demand
     ) {
+        return bid(candidate, task, demand, SwarmZombieVariant.GENERALIST);
+    }
+
+    public static Bid bid(
+            Candidate candidate,
+            SwarmTaskType task,
+            double demand,
+            SwarmZombieVariant variant
+    ) {
         if (candidate == null || candidate.entityId() == null || task == null) {
             return new Bid(null, task, Double.NEGATIVE_INFINITY);
         }
 
-        double capability = capability(candidate.archetype(), task);
+        double capability = capability(candidate.archetype(), task, variant);
         if (capability <= 0.0) {
             return new Bid(candidate.entityId(), task, Double.NEGATIVE_INFINITY);
         }
@@ -108,11 +118,19 @@ public final class SwarmTaskBidPolicy {
             SwarmAgentArchetype archetype,
             SwarmTaskType task
     ) {
+        return capability(archetype, task, SwarmZombieVariant.GENERALIST);
+    }
+
+    public static double capability(
+            SwarmAgentArchetype archetype,
+            SwarmTaskType task,
+            SwarmZombieVariant variant
+    ) {
         if (archetype == null || task == null) {
             return 0.0;
         }
 
-        return switch (archetype) {
+        double base = switch (archetype) {
             case ASSAULT -> switch (task) {
                 case ENGINEERING -> 1.00;
                 case MATERIAL -> 0.95;
@@ -143,6 +161,12 @@ public final class SwarmTaskBidPolicy {
                 default -> 0.05;
             };
         };
+        if (archetype == SwarmAgentArchetype.ASSAULT
+                && task == SwarmTaskType.SEARCH
+                && variant != null) {
+            base *= variant.searchTaskCapabilityMultiplier();
+        }
+        return Math.max(0.0, Math.min(1.0, base));
     }
 
     private static double clamp01(double value) {

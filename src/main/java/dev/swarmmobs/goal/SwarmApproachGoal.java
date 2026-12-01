@@ -765,7 +765,8 @@ public final class SwarmApproachGoal extends Goal {
                 SwarmConfig.NAV_LOCAL_PROGRESS_WEIGHT.get(),
                 SwarmConfig.NAV_LOCAL_LATERAL_PENALTY.get(),
                 SwarmConfig.NAV_LOCAL_CONGESTION_PENALTY.get()
-                        * speciesProfile.congestionPenaltyScale(),
+                        * speciesProfile.congestionPenaltyScale()
+                        * SwarmAgentProfiles.zombieVariant(mob).congestionPenaltyMultiplier(),
                 SwarmConfig.NAV_PATH_NODE_PENALTY.get(),
                 SwarmConfig.NAV_PATH_RESIDUAL_PENALTY.get()
         );
@@ -999,7 +1000,8 @@ public final class SwarmApproachGoal extends Goal {
                 SwarmConfig.NAV_LOCAL_PROGRESS_WEIGHT.get(),
                 SwarmConfig.NAV_LOCAL_LATERAL_PENALTY.get(),
                 SwarmConfig.NAV_LOCAL_CONGESTION_PENALTY.get()
-                        * speciesProfile.congestionPenaltyScale(),
+                        * speciesProfile.congestionPenaltyScale()
+                        * SwarmAgentProfiles.zombieVariant(mob).congestionPenaltyMultiplier(),
                 SwarmConfig.NAV_PATH_NODE_PENALTY.get(),
                 SwarmConfig.NAV_PATH_RESIDUAL_PENALTY.get()
         );

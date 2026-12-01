@@ -9,6 +9,7 @@ import dev.swarmmobs.agent.SwarmLocalComposition;
 import dev.swarmmobs.agent.SwarmRole;
 import dev.swarmmobs.agent.SwarmSpecialization;
 import dev.swarmmobs.agent.SwarmTaskType;
+import dev.swarmmobs.agent.SwarmZombieVariant;
 import dev.swarmmobs.algorithm.CapabilitySlotAllocator;
 import dev.swarmmobs.algorithm.SwarmLocalRoleCoveragePolicy;
 import dev.swarmmobs.algorithm.SwarmCombatPlanner;
@@ -280,6 +281,7 @@ public final class SwarmMobEvents {
         Vec2 selfVelocity = new Vec2(selfVelocity3.x, selfVelocity3.z);
 
         SwarmAgentProfile profile = SwarmAgentProfiles.profile(mob);
+        SwarmZombieVariant zombieVariant = SwarmAgentProfiles.zombieVariant(mob);
 
         List<CapabilitySlotAllocator.Member> capabilityMembers = tacticalNeighbors.stream()
                 .map(peer -> new CapabilitySlotAllocator.Member(
@@ -455,7 +457,8 @@ public final class SwarmMobEvents {
                     },
                     state::taskExperience,
                     0.0,
-                    combatBusy
+                    combatBusy,
+                    zombieVariant
             );
 
             SwarmSpecialization specializationCandidate =
@@ -572,12 +575,15 @@ public final class SwarmMobEvents {
                     neighborPositions,
                     neighborVelocities,
                     sameCapabilityCount,
-                    SwarmConfig.SEARCH_MIN_RADIUS.get() * aiSearchRadiusMultiplier,
-                    SwarmConfig.SEARCH_MAX_RADIUS.get() * aiSearchRadiusMultiplier,
+                    SwarmConfig.SEARCH_MIN_RADIUS.get()
+                            * aiSearchRadiusMultiplier * zombieVariant.searchRadiusMultiplier(),
+                    SwarmConfig.SEARCH_MAX_RADIUS.get()
+                            * aiSearchRadiusMultiplier * zombieVariant.searchRadiusMultiplier(),
                     SwarmConfig.SEARCH_PHASE_TICKS.get(),
                     SwarmConfig.SEPARATION_RADIUS.get(),
                     SwarmConfig.SEPARATION_WEIGHT.get() * aiSeparationMultiplier,
-                    SwarmConfig.COHESION_WEIGHT.get() * aiCohesionMultiplier,
+                    SwarmConfig.COHESION_WEIGHT.get()
+                            * aiCohesionMultiplier * zombieVariant.cohesionMultiplier(),
                     SwarmConfig.ALIGNMENT_WEIGHT.get(),
                     SwarmConfig.MAX_STEERING_CORRECTION.get()
             );
@@ -731,7 +737,8 @@ public final class SwarmMobEvents {
                     effectiveFormationRadius,
                     SwarmConfig.SEPARATION_RADIUS.get(),
                     SwarmConfig.SEPARATION_WEIGHT.get() * aiSeparationMultiplier,
-                    SwarmConfig.COHESION_WEIGHT.get() * aiCohesionMultiplier,
+                    SwarmConfig.COHESION_WEIGHT.get()
+                            * aiCohesionMultiplier * zombieVariant.cohesionMultiplier(),
                     SwarmConfig.ALIGNMENT_WEIGHT.get(),
                     SwarmConfig.MAX_STEERING_CORRECTION.get()
             );
@@ -1177,7 +1184,8 @@ public final class SwarmMobEvents {
     ) {
         boolean communicationEnabled = SwarmConfig.COMMUNICATION_ENABLED.get();
         double movementRadius = SwarmConfig.NEIGHBOR_RADIUS.get();
-        double communicationRadius = SwarmConfig.COMMUNICATION_RADIUS.get();
+        double communicationRadius = SwarmConfig.COMMUNICATION_RADIUS.get()
+                * SwarmAgentProfiles.zombieVariant(self).communicationRadiusMultiplier();
         double radius = communicationEnabled
                 ? Math.max(movementRadius, communicationRadius)
                 : movementRadius;
@@ -1223,6 +1231,7 @@ public final class SwarmMobEvents {
             if (!SwarmCommunicationPolicy.withinRange(
                     receiver.distanceToSqr(sender),
                     SwarmConfig.COMMUNICATION_RADIUS.get()
+                            * SwarmAgentProfiles.zombieVariant(receiver).communicationRadiusMultiplier()
             )) {
                 continue;
             }
@@ -1325,12 +1334,13 @@ public final class SwarmMobEvents {
         // bridge, a Zombie facing a pre-existing base wall can have a valid
         // vanilla attack target while engineering remains permanently blind
         // because swarm targetId never becomes initialized.
+        double targetRadius = SwarmConfig.TARGET_RADIUS.get()
+                * SwarmAgentProfiles.zombieVariant(self).targetRadiusMultiplier();
         if (state.targetObservation() == null
                 && self.getTarget() instanceof Player vanillaTarget
                 && validTarget(vanillaTarget)
                 && !self.hasLineOfSight(vanillaTarget)
-                && self.distanceToSqr(vanillaTarget)
-                        <= SwarmConfig.TARGET_RADIUS.get() * SwarmConfig.TARGET_RADIUS.get()) {
+                && self.distanceToSqr(vanillaTarget) <= targetRadius * targetRadius) {
             Vec3 look = vanillaTarget.getLookAngle();
             Vec3 velocity = vanillaTarget.getDeltaMovement();
             TargetObservation observation = new TargetObservation(
@@ -1370,7 +1380,8 @@ public final class SwarmMobEvents {
             PathfinderMob self,
             UUID incumbentId
     ) {
-        double radius = SwarmConfig.TARGET_RADIUS.get();
+        double radius = SwarmConfig.TARGET_RADIUS.get()
+                * SwarmAgentProfiles.zombieVariant(self).targetRadiusMultiplier();
         double radiusSqr = radius * radius;
         List<Player> players = level.getEntitiesOfClass(
                 Player.class,
