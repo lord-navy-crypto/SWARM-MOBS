@@ -66,6 +66,7 @@ public final class SwarmCooperationGameTests {
             // Start on a small raised platform so vanilla navigation can descend
             // to the lower, collision-free vertical waypoint.
             helper.setBlock(new BlockPos(1, 2, 2), Blocks.STONE);
+            helper.setBlock(new BlockPos(2, 1, 2), Blocks.STONE);
 
             Zombie zombie = helper.spawn(EntityType.ZOMBIE, new BlockPos(1, 3, 2));
             SwarmAgentState state = zombie.getData(SwarmAttachments.AGENT_STATE.get());
