@@ -547,6 +547,7 @@ public final class SwarmApproachGoal extends Goal {
         state.updateNavigationTelemetry(
                 navigationMode,
                 navigationX,
+                navigationY,
                 navigationZ,
                 false
         );

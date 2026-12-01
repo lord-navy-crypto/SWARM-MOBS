@@ -2,18 +2,125 @@ package dev.swarmmobs.gametest;
 
 import dev.swarmmobs.SwarmMobs;
 import dev.swarmmobs.agent.SwarmAgentProfiles;
+import dev.swarmmobs.agent.SwarmNavigationMode;
+import dev.swarmmobs.agent.SwarmRole;
 import dev.swarmmobs.agent.SwarmZombieVariant;
+import dev.swarmmobs.algorithm.TargetObservation;
+import dev.swarmmobs.config.SwarmConfig;
+import dev.swarmmobs.data.SwarmAttachments;
+import dev.swarmmobs.goal.SwarmApproachGoal;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.monster.Zombie;
+import net.minecraft.world.level.block.Blocks;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+
+import java.util.UUID;
 
 public final class SwarmCooperationGameTests {
     private static final String TEMPLATE = "empty5x4x5";
 
     private SwarmCooperationGameTests() {}
+
+    @PrefixGameTestTemplate(false)
+    @GameTest(batch = "swarm_focused_navigation",
+            templateNamespace = SwarmMobs.MOD_ID,
+            template = TEMPLATE,
+            timeoutTicks = 60)
+    public static void zombieUsesVerifiedVerticalWaypointWhenLateralRoutesAreBlocked(
+            GameTestHelper helper
+    ) {
+        boolean previousEnabled = SwarmConfig.ENABLED.get();
+        boolean previousAvoidance = SwarmConfig.NAV_OBSTACLE_AVOIDANCE_ENABLED.get();
+        boolean previousPathEvidence = SwarmConfig.NAV_PATH_EVIDENCE_ENABLED.get();
+        boolean previousWalkability = SwarmConfig.NAV_WALKABILITY_ENABLED.get();
+        double previousLookahead = SwarmConfig.NAV_OBSTACLE_LOOKAHEAD.get();
+        double previousLateral = SwarmConfig.NAV_OBSTACLE_LATERAL_DISTANCE.get();
+        int previousBudget = SwarmConfig.NAV_PATH_EVIDENCE_BUDGET_PER_TICK.get();
+        int previousProbeInterval = SwarmConfig.NAV_OBSTACLE_PROBE_INTERVAL_TICKS.get();
+
+        try {
+            SwarmConfig.ENABLED.set(true);
+            SwarmConfig.NAV_OBSTACLE_AVOIDANCE_ENABLED.set(true);
+            SwarmConfig.NAV_PATH_EVIDENCE_ENABLED.set(true);
+            SwarmConfig.NAV_WALKABILITY_ENABLED.set(true);
+            SwarmConfig.NAV_OBSTACLE_LOOKAHEAD.set(1.5);
+            SwarmConfig.NAV_OBSTACLE_LATERAL_DISTANCE.set(0.5);
+            SwarmConfig.NAV_PATH_EVIDENCE_BUDGET_PER_TICK.set(96);
+            SwarmConfig.NAV_OBSTACLE_PROBE_INTERVAL_TICKS.set(1);
+
+            for (int x = 0; x <= 4; x++) {
+                for (int z = 0; z <= 4; z++) {
+                    helper.setBlock(new BlockPos(x, 0, z), Blocks.STONE);
+                }
+            }
+            // A one-block wall spans the test corridor. Every lateral probe
+            // lands against it, while a validated one-block vertical waypoint
+            // is available above the wall.
+            for (int z = 0; z <= 4; z++) {
+                helper.setBlock(new BlockPos(3, 1, z), Blocks.STONE);
+            }
+            // Give vanilla PathNavigation a legal one-block step toward the
+            // raised waypoint; the custom planner must still prove reachability.
+            helper.setBlock(new BlockPos(2, 1, 2), Blocks.STONE);
+
+            Zombie zombie = helper.spawn(EntityType.ZOMBIE, new BlockPos(1, 1, 2));
+            SwarmAgentState state = zombie.getData(SwarmAttachments.AGENT_STATE.get());
+            UUID targetId = UUID.randomUUID();
+            state.rememberTarget(
+                    new TargetObservation(
+                            targetId,
+                            helper.getLevel().getGameTime(),
+                            4.5, 1.0, 2.5,
+                            0.0, 0.0
+                    ),
+                    false
+            );
+            state.updateLocalPlan(
+                    0, 0, SwarmRole.CHASER,
+                    4.5, 2.5,
+                    0.0, 0.0
+            );
+
+            SwarmApproachGoal goal = new SwarmApproachGoal(zombie);
+            if (!goal.canUse()) {
+                helper.fail("Vertical-route fixture did not activate SwarmApproachGoal");
+                return;
+            }
+            goal.start();
+
+            if (state.navigationMode() != SwarmNavigationMode.OBSTACLE_DETOUR) {
+                helper.fail("Planner did not select a verified vertical detour; mode="
+                        + state.navigationMode()
+                        + " candidates=" + state.plannerCandidateCount()
+                        + " unreachable=" + state.plannerUnreachableCount()
+                        + " pathQueries=" + state.plannerPathQueryCount());
+                return;
+            }
+            if (Math.abs(state.navigationWaypointY() - 2.0) > 0.01) {
+                helper.fail("Vertical waypoint Y was not carried into navigation telemetry: "
+                        + state.navigationWaypointY());
+                return;
+            }
+            if (state.navigationCommandRejections() != 0L) {
+                helper.fail("Minecraft PathNavigation rejected the selected vertical waypoint");
+                return;
+            }
+
+            helper.succeed();
+        } finally {
+            SwarmConfig.ENABLED.set(previousEnabled);
+            SwarmConfig.NAV_OBSTACLE_AVOIDANCE_ENABLED.set(previousAvoidance);
+            SwarmConfig.NAV_PATH_EVIDENCE_ENABLED.set(previousPathEvidence);
+            SwarmConfig.NAV_WALKABILITY_ENABLED.set(previousWalkability);
+            SwarmConfig.NAV_OBSTACLE_LOOKAHEAD.set(previousLookahead);
+            SwarmConfig.NAV_OBSTACLE_LATERAL_DISTANCE.set(previousLateral);
+            SwarmConfig.NAV_PATH_EVIDENCE_BUDGET_PER_TICK.set(previousBudget);
+            SwarmConfig.NAV_OBSTACLE_PROBE_INTERVAL_TICKS.set(previousProbeInterval);
+        }
+    }
 
     @PrefixGameTestTemplate(false)
     @GameTest(batch = "swarm_focused_cooperation",

@@ -72,6 +72,29 @@ class SwarmAgentNavigationTelemetryTest {
         assertEquals(1L, state.recoveryCount());
     }
     @Test
+    void navigationTelemetryRetainsThreeDimensionalWaypoint() {
+        SwarmAgentState state = new SwarmAgentState();
+
+        state.updateNavigationTelemetry(
+                SwarmNavigationMode.OBSTACLE_DETOUR,
+                4.0,
+                2.0,
+                5.0,
+                true
+        );
+
+        assertTrue(state.hasNavigationWaypoint());
+        assertEquals(4.0, state.navigationWaypointX(), 1.0e-9);
+        assertEquals(2.0, state.navigationWaypointY(), 1.0e-9);
+        assertEquals(5.0, state.navigationWaypointZ(), 1.0e-9);
+
+        state.clearNavigationTelemetry();
+
+        assertFalse(state.hasNavigationWaypoint());
+        assertEquals(0.0, state.navigationWaypointY(), 1.0e-9);
+    }
+
+    @Test
     void recoveryPlanningCountersTrackSuccessAndFailure() {
         SwarmAgentState state = new SwarmAgentState();
 

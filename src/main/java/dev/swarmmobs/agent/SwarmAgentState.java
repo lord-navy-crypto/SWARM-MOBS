@@ -108,6 +108,7 @@ public final class SwarmAgentState {
     private SwarmNavigationMode navigationMode = SwarmNavigationMode.PLAN;
     private boolean hasNavigationWaypoint;
     private double navigationWaypointX;
+    private double navigationWaypointY;
     private double navigationWaypointZ;
     private long obstacleDetourCount;
     private long recoveryCount;
@@ -854,6 +855,10 @@ public final class SwarmAgentState {
         return navigationWaypointX;
     }
 
+    public double navigationWaypointY() {
+        return navigationWaypointY;
+    }
+
     public double navigationWaypointZ() {
         return navigationWaypointZ;
     }
@@ -1448,6 +1453,16 @@ public final class SwarmAgentState {
             double waypointZ,
             boolean countTransition
     ) {
+        updateNavigationTelemetry(mode, waypointX, Double.NaN, waypointZ, countTransition);
+    }
+
+    public void updateNavigationTelemetry(
+            SwarmNavigationMode mode,
+            double waypointX,
+            double waypointY,
+            double waypointZ,
+            boolean countTransition
+    ) {
         SwarmNavigationMode next = mode == null ? SwarmNavigationMode.PLAN : mode;
         if (countTransition && next != this.navigationMode) {
             if (next == SwarmNavigationMode.OBSTACLE_DETOUR) {
@@ -1459,6 +1474,7 @@ public final class SwarmAgentState {
 
         this.navigationMode = next;
         this.navigationWaypointX = waypointX;
+        this.navigationWaypointY = waypointY;
         this.navigationWaypointZ = waypointZ;
         this.hasNavigationWaypoint = Double.isFinite(waypointX) && Double.isFinite(waypointZ);
     }
@@ -1505,6 +1521,7 @@ public final class SwarmAgentState {
         this.navigationMode = SwarmNavigationMode.PLAN;
         this.hasNavigationWaypoint = false;
         this.navigationWaypointX = 0.0;
+        this.navigationWaypointY = 0.0;
         this.navigationWaypointZ = 0.0;
     }
 
