@@ -71,7 +71,8 @@ public final class SwarmCooperationGameTests {
             Zombie zombie = helper.spawn(EntityType.ZOMBIE, new BlockPos(1, 1, 2));
             SwarmAgentState state = zombie.getData(SwarmAttachments.AGENT_STATE.get());
             UUID targetId = UUID.randomUUID();
-            Vec3 target = helper.absoluteVec(new Vec3(4.5, 1.0, 2.5));
+            // Stay outside the native melee handoff radius so MOVE owns the test route.
+            Vec3 target = helper.absoluteVec(new Vec3(5.5, 1.0, 2.5));
             state.rememberTarget(
                     new TargetObservation(
                             targetId,
