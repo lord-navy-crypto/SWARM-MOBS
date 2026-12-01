@@ -9,7 +9,16 @@ import dev.swarmmobs.algorithm.SwarmCombatPlanner.Vec2;
  */
 public final class SwarmObstacleAvoidancePolicy {
 
-    public record Avoidance(Vec2 waypoint, boolean active, int side) {}
+    public record Avoidance(
+            Vec2 waypoint,
+            boolean active,
+            int side,
+            double waypointY
+    ) {
+        public Avoidance(Vec2 waypoint, boolean active, int side) {
+            this(waypoint, active, side, Double.NaN);
+        }
+    }
 
     public static Avoidance chooseWaypoint(
             Vec2 self,

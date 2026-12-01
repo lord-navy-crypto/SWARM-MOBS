@@ -49,7 +49,7 @@ jobs:
         with:
           gradle-version: '9.2.1'
       - name: Focused unit tests
-        run: gradle test --no-daemon --tests 'dev.swarmmobs.agent.SwarmZombieVariantPolicyTest' --tests 'dev.swarmmobs.ai.SwarmCognitiveDirectorTest' --tests 'dev.swarmmobs.ai.SwarmAiActiveStateTest' --tests 'dev.swarmmobs.ai.SwarmAiAutoUpdatePolicyTest' --stacktrace
+        run: gradle test --no-daemon --tests 'dev.swarmmobs.agent.SwarmZombieVariantPolicyTest' --tests 'dev.swarmmobs.ai.SwarmCognitiveDirectorTest' --tests 'dev.swarmmobs.ai.SwarmAiActiveStateTest' --tests 'dev.swarmmobs.ai.SwarmAiAutoUpdatePolicyTest' --tests 'dev.swarmmobs.algorithm.SwarmVerticalRoutePolicyTest' --stacktrace
 
   runtime-tests:
     runs-on: ubuntu-latest
