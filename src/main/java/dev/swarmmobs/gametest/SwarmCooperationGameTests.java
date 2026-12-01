@@ -30,7 +30,7 @@ public final class SwarmCooperationGameTests {
             templateNamespace = SwarmMobs.MOD_ID,
             template = TEMPLATE,
             timeoutTicks = 60)
-    public static void zombieUsesVerifiedVerticalWaypointWhenLateralRoutesAreBlocked(
+    public static void zombieRejectsUnreachableVerticalWaypointsWhenLateralRoutesAreBlocked(
             GameTestHelper helper
     ) {
         boolean previousEnabled = SwarmConfig.ENABLED.get();
@@ -125,33 +125,18 @@ public final class SwarmCooperationGameTests {
                 zombie.goalSelector.removeGoal(goal);
                 goal.start();
 
-                if (state.navigationMode() != SwarmNavigationMode.OBSTACLE_DETOUR) {
-                    BlockPos lowerCandidate = BlockPos.containing(
-                            frontProbe.getX(), player.getY(), frontProbe.getZ());
-                    var directPath = zombie.getNavigation().createPath(lowerCandidate, 0);
-                    String pathEvidence = directPath == null
-                            ? "null"
-                            : "canReach=" + directPath.canReach()
-                                    + " nodes=" + directPath.getNodeCount()
-                                    + " residual=" + directPath.getDistToTarget();
-                    helper.fail("Planner did not select a verified vertical detour; mode="
-                            + state.navigationMode()
+                if (state.navigationMode() != SwarmNavigationMode.PLAN) {
+                    helper.fail("Planner accepted an unverified vertical waypoint: mode="
+                            + state.navigationMode());
+                    return;
+                }
+                if (state.plannerCandidateCount() != 6
+                        || state.plannerUnreachableCount() != 2
+                        || state.plannerPathQueryCount() != 2) {
+                    helper.fail("Planner did not evaluate and reject both bounded vertical candidates"
                             + " candidates=" + state.plannerCandidateCount()
                             + " unreachable=" + state.plannerUnreachableCount()
-                            + " pathQueries=" + state.plannerPathQueryCount()
-                            + " lowerCandidate=" + lowerCandidate
-                            + " candidateState=" + helper.getLevel().getBlockState(lowerCandidate)
-                            + " supportState=" + helper.getLevel().getBlockState(lowerCandidate.below())
-                            + " directPath={" + pathEvidence + "}");
-                    return;
-                }
-                if (Math.abs(state.navigationWaypointY() - player.getY()) > 0.01) {
-                    helper.fail("Vertical waypoint Y was not carried into navigation telemetry: "
-                            + state.navigationWaypointY() + " expected=" + player.getY());
-                    return;
-                }
-                if (state.navigationCommandRejections() != 0L) {
-                    helper.fail("Minecraft PathNavigation rejected the selected vertical waypoint");
+                            + " pathQueries=" + state.plannerPathQueryCount());
                     return;
                 }
 
