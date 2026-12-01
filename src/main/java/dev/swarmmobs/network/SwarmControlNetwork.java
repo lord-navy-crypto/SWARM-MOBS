@@ -96,6 +96,26 @@ public final class SwarmControlNetwork {
         SwarmControlClient.acceptSnapshot(payload.data());
     }
 
+    private static void setZombieColonyEngineeringEnabled(boolean enabled) {
+        SwarmConfig.ZOMBIE_COLONY_ENGINEERING_ENABLED.set(enabled);
+        if (enabled) return;
+
+        SwarmConfig.ZOMBIE_ENGINEERING_ENABLED.set(false);
+        SwarmConfig.NEST_CONSTRUCTION_ENABLED.set(false);
+        SwarmConfig.NEST_LIFECYCLE_ENABLED.set(false);
+        SwarmConfig.NEST_HAULING_ENABLED.set(false);
+        SwarmConfig.NEST_BERRY_FORAGING_ENABLED.set(false);
+        SwarmConfig.NEST_BLOCK_GATHER_ENABLED.set(false);
+        SwarmConfig.NEST_CROP_REPLANT_ENABLED.set(false);
+        SwarmConfig.NEST_ANIMAL_HUNT_ENABLED.set(false);
+        SwarmConfig.NEST_VISIBLE_EXPANSION_ENABLED.set(false);
+        SwarmConfig.NEST_CONNECTED_CORE_GROWTH_ENABLED.set(false);
+        SwarmConfig.NEST_ADAPTIVE_STOCK_ENABLED.set(false);
+        SwarmConfig.NEST_ADAPTIVE_RECRUITMENT.set(false);
+        SwarmConfig.NEST_PHEROMONES_ENABLED.set(false);
+        SwarmConfig.NEST_PHEROMONE_EXPLORATION_ENABLED.set(false);
+    }
+
     /** Cloth Save sends desired values, not inversion commands or deltas. */
     private static boolean applyAbsoluteAction(String action, double value) {
         if (!Double.isFinite(value)) return false;
@@ -103,7 +123,9 @@ public final class SwarmControlNetwork {
             case "toggle_master" -> { SwarmConfig.ENABLED.set(value >= 0.5); return true; }
             case "ai_toggle" -> { SwarmConfig.EXTERNAL_AI_ENABLED.set(value >= 0.5); if (value < 0.5) SwarmAiActiveState.clear(); return true; }
             case "ai_active_toggle" -> { SwarmConfig.EXTERNAL_AI_ACTIVE_ENABLED.set(value >= 0.5); if (value < 0.5) SwarmAiActiveState.clear(); return true; }
+            case "toggle_colony_engineering" -> { setZombieColonyEngineeringEnabled(value >= 0.5); return true; }
             case "toggle_engineering" -> { SwarmConfig.ZOMBIE_ENGINEERING_ENABLED.set(value >= 0.5); return true; }
+            case "toggle_spider_terrain" -> { SwarmConfig.SPIDER_TERRAIN_ADAPTATION_ENABLED.set(value >= 0.5); return true; }
             case "engineering_hardness_delta" -> { SwarmConfig.ZOMBIE_ENGINEERING_MAX_BREAK_HARDNESS.set(Math.max(0.0, Math.min(10.0, value))); return true; }
             case "engineering_carry_delta" -> { SwarmConfig.ZOMBIE_ENGINEERING_MAX_CARRIED_BLOCKS.set((int) Math.round(Math.max(0, Math.min(16, value)))); return true; }
             case "engineering_radius_delta" -> { SwarmConfig.ZOMBIE_ENGINEERING_TASK_RADIUS.set(Math.max(2.0, Math.min(24.0, value))); return true; }
@@ -193,7 +215,8 @@ public final class SwarmControlNetwork {
                 SwarmConfig.NAV_OBSTACLE_AVOIDANCE_ENABLED.set(true);
                 SwarmConfig.NAV_WALKABILITY_ENABLED.set(true);
                 SwarmConfig.NAV_PATH_EVIDENCE_ENABLED.set(true);
-                SwarmConfig.ZOMBIE_ENGINEERING_ENABLED.set(true);
+                SwarmConfig.ZOMBIE_COLONY_ENGINEERING_ENABLED.set(enabled);
+                SwarmConfig.ZOMBIE_ENGINEERING_ENABLED.set(enabled);
                 SwarmConfig.ZOMBIE_ENGINEERING_PATH_EVIDENCE_ENABLED.set(true);
                 SwarmConfig.NEST_CONSTRUCTION_ENABLED.set(enabled);
                 SwarmConfig.NEST_LIFECYCLE_ENABLED.set(enabled);
@@ -203,10 +226,11 @@ public final class SwarmControlNetwork {
                 SwarmConfig.NEST_CROP_REPLANT_ENABLED.set(enabled);
                 SwarmConfig.NEST_ANIMAL_HUNT_ENABLED.set(enabled);
                 SwarmConfig.NEST_VISIBLE_EXPANSION_ENABLED.set(enabled);
-                SwarmConfig.NEST_ADAPTIVE_STOCK_ENABLED.set(true);
-                SwarmConfig.NEST_ADAPTIVE_RECRUITMENT.set(true);
-                SwarmConfig.NEST_PHEROMONES_ENABLED.set(true);
-                SwarmConfig.NEST_PHEROMONE_EXPLORATION_ENABLED.set(true);
+                SwarmConfig.NEST_CONNECTED_CORE_GROWTH_ENABLED.set(enabled);
+                SwarmConfig.NEST_ADAPTIVE_STOCK_ENABLED.set(enabled);
+                SwarmConfig.NEST_ADAPTIVE_RECRUITMENT.set(enabled);
+                SwarmConfig.NEST_PHEROMONES_ENABLED.set(enabled);
+                SwarmConfig.NEST_PHEROMONE_EXPLORATION_ENABLED.set(enabled);
                 if (enabled) {
                     SwarmConfig.NEST_BUILD_INTERVAL_TICKS.set(100);
                     SwarmConfig.NEST_GATHER_INTERVAL.set(60);
@@ -301,8 +325,12 @@ public final class SwarmControlNetwork {
                 SwarmConfig.SPECIALIZATION_EXPERIENCE_DECAY.set(0.995);
             }
 
+            case "toggle_colony_engineering" ->
+                    setZombieColonyEngineeringEnabled(!SwarmConfig.ZOMBIE_COLONY_ENGINEERING_ENABLED.get());
             case "toggle_engineering" ->
                     SwarmConfig.ZOMBIE_ENGINEERING_ENABLED.set(!SwarmConfig.ZOMBIE_ENGINEERING_ENABLED.get());
+            case "toggle_spider_terrain" ->
+                    SwarmConfig.SPIDER_TERRAIN_ADAPTATION_ENABLED.set(!SwarmConfig.SPIDER_TERRAIN_ADAPTATION_ENABLED.get());
             case "engineering_hardness_delta" -> SwarmConfig.ZOMBIE_ENGINEERING_MAX_BREAK_HARDNESS.set(clamp(
                     SwarmConfig.ZOMBIE_ENGINEERING_MAX_BREAK_HARDNESS.get() + value,
                     0.0,
@@ -1035,6 +1063,7 @@ public final class SwarmControlNetwork {
                 pair("specializationHoldTicks", SwarmConfig.SPECIALIZATION_MIN_HOLD_TICKS.get()),
                 pair("specializationExperienceGain", SwarmConfig.SPECIALIZATION_EXPERIENCE_GAIN.get()),
                 pair("specializationExperienceDecay", SwarmConfig.SPECIALIZATION_EXPERIENCE_DECAY.get()),
+                pair("colonyEngineeringEnabled", SwarmConfig.ZOMBIE_COLONY_ENGINEERING_ENABLED.get()),
                 pair("engineeringEnabled", SwarmConfig.ZOMBIE_ENGINEERING_ENABLED.get()),
                 pair("engineeringMaxHardness", SwarmConfig.ZOMBIE_ENGINEERING_MAX_BREAK_HARDNESS.get()),
                 pair("engineeringMaxCarry", SwarmConfig.ZOMBIE_ENGINEERING_MAX_CARRIED_BLOCKS.get()),
@@ -1124,6 +1153,7 @@ public final class SwarmControlNetwork {
                 pair("pathBudgetGranted", (int) Math.min(Integer.MAX_VALUE, pathBudget.reservationsGranted())),
                 pair("pathBudgetDeferred", (int) Math.min(Integer.MAX_VALUE, pathBudget.reservationsDeferred())),
                 pair("navPathEvidenceEnabled", SwarmConfig.NAV_PATH_EVIDENCE_ENABLED.get()),
+                pair("spiderTerrainEnabled", SwarmConfig.SPIDER_TERRAIN_ADAPTATION_ENABLED.get()),
                 pair("navPathNodePenalty", SwarmConfig.NAV_PATH_NODE_PENALTY.get()),
                 pair("navPathResidualPenalty", SwarmConfig.NAV_PATH_RESIDUAL_PENALTY.get()),
                 pair("navPathMaxResidual", SwarmConfig.NAV_PATH_MAX_RESIDUAL_DISTANCE.get())
