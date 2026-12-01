@@ -7,6 +7,7 @@ import dev.swarmmobs.command.SwarmCommands;
 import dev.swarmmobs.config.SwarmConfig;
 import dev.swarmmobs.data.SwarmAttachments;
 import dev.swarmmobs.event.SwarmMobEvents;
+import dev.swarmmobs.ai.SwarmAiAutoUpdateService;
 import dev.swarmmobs.gametest.SwarmGameTestRegistration;
 import dev.swarmmobs.network.SwarmControlNetwork;
 import dev.swarmmobs.registry.SwarmNestBlocks;
@@ -36,6 +37,7 @@ public final class SwarmMobs {
 
         NeoForge.EVENT_BUS.addListener(SwarmMobEvents::onEntityJoin);
         NeoForge.EVENT_BUS.addListener(SwarmMobEvents::onEntityTick);
+        NeoForge.EVENT_BUS.addListener(SwarmAiAutoUpdateService::onServerTick);
         NeoForge.EVENT_BUS.addListener(BeeHiveEvents::onEntityTick);
         NeoForge.EVENT_BUS.addListener(BeeColonyEvents::onEntityTick);
         NeoForge.EVENT_BUS.addListener(BeeFlowerEvents::onEntityTick);

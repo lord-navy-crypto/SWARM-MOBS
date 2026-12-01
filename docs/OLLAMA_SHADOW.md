@@ -180,3 +180,20 @@ The behavior registry grants each high-level mode only the behavior classes it i
 Plans are bounded by activation/expiry ticks and local group size. A solo entity cannot receive a group coordination bias. Species specialist archetypes remain authoritative through the existing role policy. If a plan is absent, expired, too small for its scope, or does not permit a behavior, the deterministic value is used unchanged.
 
 This is a policy-integration milestone, not a claim that the model performs 3D pathfinding. World collision, path validation, navigation commands, and Minecraft entity access remain on the logical server thread and under the existing deterministic navigation engine.
+
+
+## Optional automatic strategy refresh
+
+Automatic active updates are opt-in and OFF by default. Enable only after the local Ollama provider and bounded active strategy are enabled:
+
+```text
+/swarmmobs ai active on
+/swarmmobs ai active auto on
+/swarmmobs ai active auto status
+/swarmmobs ai active interval 200
+/swarmmobs ai active auto off
+```
+
+The default interval is 200 server ticks (10 seconds), configurable from 100 to 2,400 ticks. The scheduler runs once per server tick but performs no entity scan or inference unless the interval is due. At a due time it looks for a player-adjacent group of at least two supported swarm mobs, allows only one asynchronous Ollama request in flight, and skips requests when the server reports insufficient tick time. If no eligible group is present, it waits until the next interval. Disabling the provider or active strategy also disables automatic refresh.
+
+The request is still aggregate telemetry only. The model never receives exact entity coordinates or per-tick action commands. Active plans remain bounded by the existing TTL and deterministic fallback.

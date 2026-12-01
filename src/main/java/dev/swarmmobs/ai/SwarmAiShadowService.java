@@ -46,16 +46,22 @@ public final class SwarmAiShadowService {
             );
         }
 
-        SwarmStrategyRequest request = SwarmStrategyRequestFactory.from(level);
         long sequence = SwarmAiShadowState.begin(level.getGameTime());
         long startedNanos = System.nanoTime();
+        CompletableFuture<SwarmStrategyDecision> future;
 
-        CompletableFuture<SwarmStrategyDecision> future =
-                OllamaStrategyProvider.INSTANCE.decide(request);
+        try {
+            SwarmStrategyRequest request = SwarmStrategyRequestFactory.from(level);
+            future = OllamaStrategyProvider.INSTANCE.decide(request);
+        } catch (RuntimeException exception) {
+            REQUEST_IN_FLIGHT.set(false);
+            SwarmAiShadowState.fail(sequence, exception, 0L);
+            return CompletableFuture.failedFuture(exception);
+        }
 
         future.whenComplete((decision, error) -> {
             long latencyMs = Math.max(0L, (System.nanoTime() - startedNanos) / 1_000_000L);
-            level.getServer().execute(() -> {
+            Runnable applyResult = () -> {
                 try {
                     if (error != null) {
                         SwarmAiShadowState.fail(sequence, error, latencyMs);
@@ -77,7 +83,15 @@ public final class SwarmAiShadowService {
                 } finally {
                     REQUEST_IN_FLIGHT.set(false);
                 }
-            });
+            };
+
+            try {
+                level.getServer().execute(applyResult);
+            } catch (RuntimeException serverStopping) {
+                // The request may complete after a world/server has shut down.
+                // Never leave the global single-flight guard permanently locked.
+                REQUEST_IN_FLIGHT.set(false);
+            }
         });
 
         return future;

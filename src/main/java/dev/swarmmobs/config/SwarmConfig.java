@@ -128,6 +128,8 @@ public final class SwarmConfig {
 
     public static final ModConfigSpec.BooleanValue EXTERNAL_AI_ENABLED;
     public static final ModConfigSpec.BooleanValue EXTERNAL_AI_ACTIVE_ENABLED;
+    public static final ModConfigSpec.BooleanValue EXTERNAL_AI_AUTO_UPDATE_ENABLED;
+    public static final ModConfigSpec.IntValue EXTERNAL_AI_AUTO_UPDATE_INTERVAL_TICKS;
     public static final ModConfigSpec.IntValue EXTERNAL_AI_ACTIVE_TTL_TICKS;
     public static final ModConfigSpec.IntValue EXTERNAL_AI_ACTIVE_MIN_HOLD_TICKS;
     public static final ModConfigSpec.ConfigValue<String> OLLAMA_BASE_URL;
@@ -582,6 +584,14 @@ public final class SwarmConfig {
         EXTERNAL_AI_ACTIVE_ENABLED = BUILDER
                 .comment("Allow explicitly requested, sanitized Ollama strategy decisions to influence bounded high-level swarm multipliers. OFF by default.")
                 .define("activeEnabled", false);
+
+        EXTERNAL_AI_AUTO_UPDATE_ENABLED = BUILDER
+                .comment("Automatically refresh bounded active strategies at a low frequency. Requires provider and active strategy to be enabled; OFF by default.")
+                .define("autoUpdateEnabled", false);
+
+        EXTERNAL_AI_AUTO_UPDATE_INTERVAL_TICKS = BUILDER
+                .comment("Minimum interval between automatic local Ollama strategy requests. 200 ticks = 10 seconds.")
+                .defineInRange("autoUpdateIntervalTicks", 200, 100, 2400);
 
         EXTERNAL_AI_ACTIVE_TTL_TICKS = BUILDER
                 .comment("How long one accepted active AI strategy remains valid before deterministic baseline resumes.")
