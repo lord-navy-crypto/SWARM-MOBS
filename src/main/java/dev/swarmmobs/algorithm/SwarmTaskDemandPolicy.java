@@ -26,7 +26,7 @@ public final class SwarmTaskDemandPolicy {
             case ENGINEERING -> signals.routeBlocked() ? 1.0 : 0.0;
             case MATERIAL -> signals.routeBlocked()
                     ? (signals.hasEngineeringMaterial() ? 0.35 : 0.90)
-                    : 0.05;
+                    : 0.0;
             case FLANK -> signals.searchMode()
                     ? 0.20
                     : (signals.dedicatedFlankCoverage() ? 0.70 : 0.90);
