@@ -58,17 +58,16 @@ public final class SwarmCooperationGameTests {
                     helper.setBlock(new BlockPos(x, 0, z), Blocks.STONE);
                 }
             }
-            // A one-block wall spans the test corridor. Every lateral probe
-            // lands against it, while a validated one-block vertical waypoint
-            // is available above the wall.
+            // A one-block overhead wall spans the corridor. Horizontal probes
+            // hit it, while a bounded two-block drop has a verified landing lane.
             for (int z = 0; z <= 4; z++) {
-                helper.setBlock(new BlockPos(3, 1, z), Blocks.STONE);
+                helper.setBlock(new BlockPos(3, 3, z), Blocks.STONE);
             }
-            // Give vanilla PathNavigation a legal one-block step toward the
-            // raised waypoint; the custom planner must still prove reachability.
-            helper.setBlock(new BlockPos(2, 1, 2), Blocks.STONE);
+            // Start on a small raised platform so vanilla navigation can descend
+            // to the lower, collision-free vertical waypoint.
+            helper.setBlock(new BlockPos(1, 2, 2), Blocks.STONE);
 
-            Zombie zombie = helper.spawn(EntityType.ZOMBIE, new BlockPos(1, 1, 2));
+            Zombie zombie = helper.spawn(EntityType.ZOMBIE, new BlockPos(1, 3, 2));
             SwarmAgentState state = zombie.getData(SwarmAttachments.AGENT_STATE.get());
             UUID targetId = UUID.randomUUID();
             // Stay outside the native melee handoff radius so MOVE owns the test route.
@@ -126,9 +125,9 @@ public final class SwarmCooperationGameTests {
                         + " pathQueries=" + state.plannerPathQueryCount());
                 return;
             }
-            if (Math.abs(state.navigationWaypointY() - 2.0) > 0.01) {
+            if (Math.abs(state.navigationWaypointY() - target.y) > 0.01) {
                 helper.fail("Vertical waypoint Y was not carried into navigation telemetry: "
-                        + state.navigationWaypointY());
+                        + state.navigationWaypointY() + " expected=" + target.y);
                 return;
             }
             if (state.navigationCommandRejections() != 0L) {
