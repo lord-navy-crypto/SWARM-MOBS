@@ -562,6 +562,10 @@ public final class SwarmCommands {
                                 + ", formationRadius=" + SwarmConfig.FORMATION_RADIUS.get()
                                 + ", formationSlotHysteresisTicks=" + SwarmConfig.FORMATION_SLOT_HYSTERESIS_TICKS.get()
                                 + ", roleHysteresisTicks=" + SwarmConfig.ROLE_HYSTERESIS_TICKS.get()
+                                + ", tacticalPatternHysteresisTicks=" + SwarmConfig.TACTICAL_PATTERN_HYSTERESIS_TICKS.get()
+                                + ", zombieColonyEngineeringEnabled=" + SwarmConfig.ZOMBIE_COLONY_ENGINEERING_ENABLED.get()
+                                + ", zombieEngineeringEnabled=" + SwarmConfig.ZOMBIE_ENGINEERING_ENABLED.get()
+                                + ", spiderTerrainAdaptationEnabled=" + SwarmConfig.SPIDER_TERRAIN_ADAPTATION_ENABLED.get()
                                 + ", divisionOfLaborEnabled=" + SwarmConfig.DIVISION_OF_LABOR_ENABLED.get()
                                 + ", specializationMinHoldTicks=" + SwarmConfig.SPECIALIZATION_MIN_HOLD_TICKS.get()
                                 + ", specializationExperienceGain=" + SwarmConfig.SPECIALIZATION_EXPERIENCE_GAIN.get()
@@ -1226,7 +1230,8 @@ public final class SwarmCommands {
         SwarmConfig.NAV_OBSTACLE_AVOIDANCE_ENABLED.set(true);
         SwarmConfig.NAV_WALKABILITY_ENABLED.set(true);
         SwarmConfig.NAV_PATH_EVIDENCE_ENABLED.set(true);
-        SwarmConfig.ZOMBIE_ENGINEERING_ENABLED.set(true);
+        SwarmConfig.ZOMBIE_COLONY_ENGINEERING_ENABLED.set(enabled);
+        SwarmConfig.ZOMBIE_ENGINEERING_ENABLED.set(enabled);
         SwarmConfig.ZOMBIE_ENGINEERING_PATH_EVIDENCE_ENABLED.set(true);
         SwarmConfig.NEST_CONSTRUCTION_ENABLED.set(enabled);
         SwarmConfig.NEST_LIFECYCLE_ENABLED.set(enabled);
@@ -1236,10 +1241,11 @@ public final class SwarmCommands {
         SwarmConfig.NEST_CROP_REPLANT_ENABLED.set(enabled);
         SwarmConfig.NEST_ANIMAL_HUNT_ENABLED.set(enabled);
         SwarmConfig.NEST_VISIBLE_EXPANSION_ENABLED.set(enabled);
-        SwarmConfig.NEST_ADAPTIVE_STOCK_ENABLED.set(true);
-        SwarmConfig.NEST_ADAPTIVE_RECRUITMENT.set(true);
-        SwarmConfig.NEST_PHEROMONES_ENABLED.set(true);
-        SwarmConfig.NEST_PHEROMONE_EXPLORATION_ENABLED.set(true);
+        SwarmConfig.NEST_CONNECTED_CORE_GROWTH_ENABLED.set(enabled);
+        SwarmConfig.NEST_ADAPTIVE_STOCK_ENABLED.set(enabled);
+        SwarmConfig.NEST_ADAPTIVE_RECRUITMENT.set(enabled);
+        SwarmConfig.NEST_PHEROMONES_ENABLED.set(enabled);
+        SwarmConfig.NEST_PHEROMONE_EXPLORATION_ENABLED.set(enabled);
 
         if (enabled) {
             // Use bounded shorter surveys for observable test-world activity.
@@ -1272,6 +1278,8 @@ public final class SwarmCommands {
         boolean spawning = source.getLevel().getGameRules().getBoolean(GameRules.RULE_DOMOBSPAWNING);
         source.sendSuccess(() -> Component.literal(
                 "Playtest: swarm=" + SwarmConfig.ENABLED.get()
+                + ", zombieColonyEngineering=" + SwarmConfig.ZOMBIE_COLONY_ENGINEERING_ENABLED.get()
+                + ", zombieEngineering=" + SwarmConfig.ZOMBIE_ENGINEERING_ENABLED.get()
                 + ", founding=" + SwarmConfig.NEST_CONSTRUCTION_ENABLED.get()
                 + ", lifecycle=" + SwarmConfig.NEST_LIFECYCLE_ENABLED.get()
                 + ", hauling=" + SwarmConfig.NEST_HAULING_ENABLED.get()
