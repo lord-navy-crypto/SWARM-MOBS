@@ -61,7 +61,7 @@ public final class SwarmCooperationGameTests {
             // A one-block overhead wall spans the corridor. Horizontal probes
             // hit it, while a bounded two-block drop has a verified landing lane.
             for (int z = 0; z <= 4; z++) {
-                helper.setBlock(new BlockPos(3, 3, z), Blocks.STONE);
+                helper.setBlock(new BlockPos(3, 4, z), Blocks.STONE);
             }
             // Start on a small raised platform so vanilla navigation can descend
             // to the lower, collision-free vertical waypoint.
@@ -93,16 +93,16 @@ public final class SwarmCooperationGameTests {
                     zombie.getY(),
                     zombie.getZ()
             );
-            if (!helper.getLevel().getBlockState(frontProbe).is(Blocks.STONE)) {
-                helper.fail("Vertical-route fixture front probe is not on the test wall: "
-                        + frontProbe);
+            if (!helper.getLevel().getBlockState(frontProbe.above()).is(Blocks.STONE)) {
+                helper.fail("Vertical-route fixture front probe is not blocked at head height: "
+                        + frontProbe.above());
                 return;
             }
             double[] lateralScales = {0.75, -0.75, 1.50, -1.50};
             for (double scale : lateralScales) {
                 BlockPos lateralProbe = BlockPos.containing(
                         frontProbe.getX(),
-                        zombie.getY(),
+                        zombie.getY() + 1.0,
                         zombie.getZ() + 0.5 * scale
                 );
                 if (!helper.getLevel().getBlockState(lateralProbe).is(Blocks.STONE)) {
