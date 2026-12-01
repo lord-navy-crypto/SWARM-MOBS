@@ -71,13 +71,15 @@ public final class SwarmCooperationGameTests {
         helper.setBlock(new BlockPos(3, 1, 2), Blocks.STONE);
 
         Zombie zombie = helper.spawn(EntityType.ZOMBIE, new BlockPos(1, 3, 2));
-        zombie.setNoGravity(true);
+        // Let physics establish a real grounded start while suppressing unrelated AI goals.
+        zombie.setNoAi(true);
         Vec3 target = helper.absoluteVec(new Vec3(6.5, 1.0, 2.5));
         var player = helper.makeMockPlayer(GameType.SURVIVAL);
         player.setPos(target.x, target.y, target.z);
 
         helper.runAfterDelay(4, () -> {
             try {
+                zombie.setNoAi(false);
                 SwarmAgentState state = zombie.getData(SwarmAttachments.AGENT_STATE.get());
                 state.rememberTarget(player.getUUID(), helper.getTick(), true);
                 state.updateLocalPlan(
