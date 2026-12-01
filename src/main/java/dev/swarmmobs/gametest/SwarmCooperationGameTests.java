@@ -42,37 +42,41 @@ public final class SwarmCooperationGameTests {
         double previousLateral = SwarmConfig.NAV_OBSTACLE_LATERAL_DISTANCE.get();
         int previousBudget = SwarmConfig.NAV_PATH_EVIDENCE_BUDGET_PER_TICK.get();
         int previousProbeInterval = SwarmConfig.NAV_OBSTACLE_PROBE_INTERVAL_TICKS.get();
+        double previousMaxResidual = SwarmConfig.NAV_PATH_MAX_RESIDUAL_DISTANCE.get();
 
         try {
             SwarmConfig.ENABLED.set(true);
             SwarmConfig.NAV_OBSTACLE_AVOIDANCE_ENABLED.set(true);
             SwarmConfig.NAV_PATH_EVIDENCE_ENABLED.set(true);
             SwarmConfig.NAV_WALKABILITY_ENABLED.set(true);
-            SwarmConfig.NAV_OBSTACLE_LOOKAHEAD.set(1.5);
+            SwarmConfig.NAV_OBSTACLE_LOOKAHEAD.set(2.5);
             SwarmConfig.NAV_OBSTACLE_LATERAL_DISTANCE.set(0.5);
             SwarmConfig.NAV_PATH_EVIDENCE_BUDGET_PER_TICK.set(96);
             SwarmConfig.NAV_OBSTACLE_PROBE_INTERVAL_TICKS.set(1);
+            // Require exact route evidence: the first candidate is geometrically
+            // clear but unsupported; the second is grounded and actually reachable.
+            SwarmConfig.NAV_PATH_MAX_RESIDUAL_DISTANCE.set(0.0);
 
             for (int x = 0; x <= 4; x++) {
                 for (int z = 0; z <= 4; z++) {
                     helper.setBlock(new BlockPos(x, 0, z), Blocks.STONE);
                 }
             }
-            // A one-block overhead wall spans the corridor. Horizontal probes
-            // hit it, while a bounded two-block drop has a verified landing lane.
+            // An overhead wall blocks the forward and lateral probes. The first
+            // vertical candidate has a tolerated one-block support drop, but no
+            // exact path; a short staircase leads to the second, grounded point.
             for (int z = 0; z <= 4; z++) {
-                helper.setBlock(new BlockPos(3, 4, z), Blocks.STONE);
+                helper.setBlock(new BlockPos(4, 4, z), Blocks.STONE);
             }
-            // Start on a small raised platform so vanilla navigation can descend
-            // to the lower, collision-free vertical waypoint.
             helper.setBlock(new BlockPos(1, 2, 2), Blocks.STONE);
-            helper.setBlock(new BlockPos(2, 1, 2), Blocks.STONE);
+            helper.setBlock(new BlockPos(2, 2, 2), Blocks.STONE);
+            helper.setBlock(new BlockPos(3, 1, 2), Blocks.STONE);
 
             Zombie zombie = helper.spawn(EntityType.ZOMBIE, new BlockPos(1, 3, 2));
             SwarmAgentState state = zombie.getData(SwarmAttachments.AGENT_STATE.get());
             UUID targetId = UUID.randomUUID();
             // Stay outside the native melee handoff radius so MOVE owns the test route.
-            Vec3 target = helper.absoluteVec(new Vec3(5.5, 1.0, 2.5));
+            Vec3 target = helper.absoluteVec(new Vec3(6.5, 1.0, 2.5));
             state.rememberTarget(
                     new TargetObservation(
                             targetId,
@@ -146,6 +150,7 @@ public final class SwarmCooperationGameTests {
             SwarmConfig.NAV_OBSTACLE_LATERAL_DISTANCE.set(previousLateral);
             SwarmConfig.NAV_PATH_EVIDENCE_BUDGET_PER_TICK.set(previousBudget);
             SwarmConfig.NAV_OBSTACLE_PROBE_INTERVAL_TICKS.set(previousProbeInterval);
+            SwarmConfig.NAV_PATH_MAX_RESIDUAL_DISTANCE.set(previousMaxResidual);
         }
     }
 
