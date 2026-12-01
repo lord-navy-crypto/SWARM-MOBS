@@ -2,6 +2,7 @@ package dev.swarmmobs.gametest;
 
 import dev.swarmmobs.SwarmMobs;
 import dev.swarmmobs.agent.SwarmAgentProfiles;
+import dev.swarmmobs.agent.SwarmAgentState;
 import dev.swarmmobs.agent.SwarmNavigationMode;
 import dev.swarmmobs.agent.SwarmRole;
 import dev.swarmmobs.agent.SwarmZombieVariant;
