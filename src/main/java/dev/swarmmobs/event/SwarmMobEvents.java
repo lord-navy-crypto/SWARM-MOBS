@@ -13,6 +13,7 @@ import dev.swarmmobs.algorithm.CapabilitySlotAllocator;
 import dev.swarmmobs.algorithm.SwarmLocalRoleCoveragePolicy;
 import dev.swarmmobs.algorithm.SwarmCombatPlanner;
 import dev.swarmmobs.algorithm.SwarmAdaptiveTacticsPolicy;
+import dev.swarmmobs.algorithm.SwarmTacticalHysteresisPolicy;
 import dev.swarmmobs.algorithm.SwarmPackDecongestionPolicy;
 import dev.swarmmobs.algorithm.SwarmCrowdWaypointWorldPolicy;
 import dev.swarmmobs.algorithm.SwarmCombatBusyPolicy;
@@ -703,6 +704,11 @@ public final class SwarmMobEvents {
                             .toList(),
                     SwarmConfig.DIVISION_OF_LABOR_ENABLED.get()
             );
+            var stabilizedFrame = SwarmTacticalHysteresisPolicy.update(
+                    state.tacticalHysteresisState(), tacticalFrame, gameTick,
+                    SwarmConfig.TACTICAL_PATTERN_HYSTERESIS_TICKS.get());
+            state.setTacticalHysteresisState(stabilizedFrame.state());
+            tacticalFrame = stabilizedFrame.frame() == null ? tacticalFrame : stabilizedFrame.frame();
             String speciesTactic = switch (profile.archetype()) {
                 case ASSAULT -> zombieTactics.mode().name();
                 case RANGED_SUPPORT -> skeletonTactics.mode().name();
