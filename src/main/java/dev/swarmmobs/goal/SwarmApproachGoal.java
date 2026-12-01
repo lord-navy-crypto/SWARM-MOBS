@@ -62,6 +62,8 @@ import java.util.UUID;
 public final class SwarmApproachGoal extends Goal {
     private static final double[] OBSTACLE_LATERAL_SCALES = {0.75, -0.75, 1.50, -1.50};
 
+    private record VerticalRouteCandidate(double y, BlockPos position) {}
+
     // Combat bridges own priority 0 only inside their bounded engagement
     // envelopes; the swarm MOVE goal remains responsible for approach outside.
     private final PathfinderMob mob;
@@ -688,8 +690,7 @@ public final class SwarmApproachGoal extends Goal {
         List<Vec2> candidatePoints = new ArrayList<>(OBSTACLE_LATERAL_SCALES.length);
         boolean[] blockedCandidates = new boolean[OBSTACLE_LATERAL_SCALES.length];
         boolean hasUnblockedCandidate = false;
-        double verticalCandidateY = Double.NaN;
-        BlockPos verticalCandidatePosition = null;
+        List<VerticalRouteCandidate> verticalCandidates = new ArrayList<>(2);
         if (SwarmConfig.NAV_PATH_EVIDENCE_ENABLED.get()) {
             for (int attempt = 0; attempt < 2; attempt++) {
                 int offset = SwarmVerticalRoutePolicy.candidateOffset(
@@ -707,9 +708,10 @@ public final class SwarmApproachGoal extends Goal {
                         speciesProfile.failureMemoryTicks())) {
                     continue;
                 }
-                verticalCandidateY = candidateY;
-                verticalCandidatePosition = candidatePosition;
-                break;
+                // Keep both bounded candidates. A geometrically clear point
+                // may still be unreachable by Minecraft's native navigator.
+                verticalCandidates.add(new VerticalRouteCandidate(
+                        candidateY, candidatePosition));
             }
         }
         for (int i = 0; i < OBSTACLE_LATERAL_SCALES.length; i++) {
@@ -812,39 +814,66 @@ public final class SwarmApproachGoal extends Goal {
         );
 
         boolean verticalFallbackActive = false;
-        boolean verticalCandidateEvaluated = false;
+        int verticalCandidatesEvaluated = 0;
+        int verticalSelectedIndex = -1;
+        double verticalFallbackY = Double.NaN;
         double verticalFallbackScore = Double.POSITIVE_INFINITY;
-        if (!choice.active() && verticalCandidatePosition != null
-                && SwarmConfig.NAV_PATH_EVIDENCE_ENABLED.get()
-                && SwarmPathBudgetRegistry.reserve(level, mob, 1)) {
-            verticalCandidateEvaluated = true;
-            pathQueries++;
-            var verticalPath = mob.getNavigation().createPath(verticalCandidatePosition, 0);
-            int verticalNodeCount = verticalPath == null ? 0 : verticalPath.getNodeCount();
-            double verticalResidual = verticalPath == null
-                    ? Double.POSITIVE_INFINITY
-                    : verticalPath.getDistToTarget();
-            verticalFallbackActive = SwarmPathEvidencePolicy.acceptable(
-                    verticalPath != null,
-                    verticalPath != null && verticalPath.canReach(),
-                    verticalResidual,
-                    SwarmConfig.NAV_PATH_MAX_RESIDUAL_DISTANCE.get()
-            );
-            verticalFallbackScore = Math.abs(verticalCandidateY - mob.getY()) * 2.0
-                    + verticalNodeCount * SwarmConfig.NAV_PATH_NODE_PENALTY.get()
-                    + verticalResidual * SwarmConfig.NAV_PATH_RESIDUAL_PENALTY.get();
-            if (verticalFallbackActive) {
-                SwarmRouteFailureRegistry.reportSuccess(level, verticalCandidatePosition);
-            } else {
+
+        if (!choice.active() && SwarmConfig.NAV_PATH_EVIDENCE_ENABLED.get()) {
+            for (int i = 0; i < verticalCandidates.size(); i++) {
+                VerticalRouteCandidate candidate = verticalCandidates.get(i);
+                if (!SwarmPathBudgetRegistry.reserve(level, mob, 1)) {
+                    // Preserve the partial evidence, but defer the whole route
+                    // episode rather than treating an unqueried point as failed.
+                    int partialCandidateCount = candidates.size() + verticalCandidatesEvaluated;
+                    mob.getData(SwarmAttachments.AGENT_STATE.get()).updatePlannerTelemetry(
+                            SwarmPlannerContext.OBSTACLE_DETOUR,
+                            partialCandidateCount,
+                            blockedCount,
+                            unreachableCount,
+                            Math.max(0, partialCandidateCount - blockedCount - unreachableCount),
+                            choice.candidateIndex(),
+                            choice.score(),
+                            pathQueries
+                    );
+                    return null;
+                }
+
+                verticalCandidatesEvaluated++;
+                pathQueries++;
+                var verticalPath = mob.getNavigation().createPath(candidate.position(), 0);
+                int verticalNodeCount = verticalPath == null ? 0 : verticalPath.getNodeCount();
+                double verticalResidual = verticalPath == null
+                        ? Double.POSITIVE_INFINITY
+                        : verticalPath.getDistToTarget();
+                boolean reachable = SwarmPathEvidencePolicy.acceptable(
+                        verticalPath != null,
+                        verticalPath != null && verticalPath.canReach(),
+                        verticalResidual,
+                        SwarmConfig.NAV_PATH_MAX_RESIDUAL_DISTANCE.get()
+                );
+                double score = Math.abs(candidate.y() - mob.getY()) * 2.0
+                        + verticalNodeCount * SwarmConfig.NAV_PATH_NODE_PENALTY.get()
+                        + verticalResidual * SwarmConfig.NAV_PATH_RESIDUAL_PENALTY.get();
+
+                if (reachable) {
+                    verticalFallbackActive = true;
+                    verticalSelectedIndex = i;
+                    verticalFallbackY = candidate.y();
+                    verticalFallbackScore = score;
+                    SwarmRouteFailureRegistry.reportSuccess(level, candidate.position());
+                    break;
+                }
+
                 SwarmRouteFailureRegistry.reportFailure(
-                        level, verticalCandidatePosition, gameTick);
+                        level, candidate.position(), gameTick);
                 unreachableCount++;
             }
         }
 
-        int reportedCandidates = candidates.size() + (verticalCandidateEvaluated ? 1 : 0);
+        int reportedCandidates = candidates.size() + verticalCandidatesEvaluated;
         int selectedCandidate = verticalFallbackActive
-                ? candidates.size()
+                ? candidates.size() + verticalSelectedIndex
                 : choice.candidateIndex();
         double selectedScore = verticalFallbackActive
                 ? verticalFallbackScore
@@ -866,7 +895,7 @@ public final class SwarmApproachGoal extends Goal {
                     new Vec2(frontProbe.x(), frontProbe.z()),
                     true,
                     0,
-                    verticalCandidateY
+                    verticalFallbackY
             );
         }
 
