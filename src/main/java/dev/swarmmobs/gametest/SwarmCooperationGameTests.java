@@ -123,11 +123,23 @@ public final class SwarmCooperationGameTests {
             goal.start();
 
             if (state.navigationMode() != SwarmNavigationMode.OBSTACLE_DETOUR) {
+                BlockPos lowerCandidate = BlockPos.containing(
+                        frontProbe.getX(), target.y, frontProbe.getZ());
+                var directPath = zombie.getNavigation().createPath(lowerCandidate, 0);
+                String pathEvidence = directPath == null
+                        ? "null"
+                        : "canReach=" + directPath.canReach()
+                                + " nodes=" + directPath.getNodeCount()
+                                + " residual=" + directPath.getDistToTarget();
                 helper.fail("Planner did not select a verified vertical detour; mode="
                         + state.navigationMode()
                         + " candidates=" + state.plannerCandidateCount()
                         + " unreachable=" + state.plannerUnreachableCount()
-                        + " pathQueries=" + state.plannerPathQueryCount());
+                        + " pathQueries=" + state.plannerPathQueryCount()
+                        + " lowerCandidate=" + lowerCandidate
+                        + " candidateState=" + helper.getLevel().getBlockState(lowerCandidate)
+                        + " supportState=" + helper.getLevel().getBlockState(lowerCandidate.below())
+                        + " directPath={" + pathEvidence + "}");
                 return;
             }
             if (Math.abs(state.navigationWaypointY() - target.y) > 0.01) {
