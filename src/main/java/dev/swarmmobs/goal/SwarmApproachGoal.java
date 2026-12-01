@@ -468,7 +468,7 @@ public final class SwarmApproachGoal extends Goal {
                 lastObstacleProbeTick = Long.MIN_VALUE;
                 if (obstacleDetourActive) {
                     obstacleDetourActive = false;
-        obstacleDetourY = Double.NaN;
+                    obstacleDetourY = Double.NaN;
                     obstacleDetourUntilTick = Long.MIN_VALUE;
                 }
             }
@@ -1224,7 +1224,7 @@ public final class SwarmApproachGoal extends Goal {
 
             if (recovery.active()) {
                 obstacleDetourActive = false;
-        obstacleDetourY = Double.NaN;
+                obstacleDetourY = Double.NaN;
                 obstacleDetourUntilTick = Long.MIN_VALUE;
                 recoveryActive = true;
                 recoveryPlanAnchorX = state.destinationX();
