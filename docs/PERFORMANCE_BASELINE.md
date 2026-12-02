@@ -289,3 +289,14 @@ Queries are staggered and no more frequent than once per 40 ticks per eligible
 animal; they only inspect local loaded entities. At most one navigation request
 is made per visit. Memory is transient, not saved in world NBT. Unit tests cover
 age, cooldown and distance gates; a live movement GameTest is still needed.
+
+Social recovery now uses a per-level transient visit board: at most two
+concurrent optional social visits per receiving animal and 256 active visits
+per dimension. Reservations expire after 40 ticks and release on goal stop
+or failed navigation. UUID-only records retain no entities. Each visitor
+remembers up to eight recent peer incidents until the existing incident
+expiry, avoiding alternating between two already visited peers. These limits
+apply only to the optional calm recovery goal; ordinary wandering, breeding,
+vanilla panic and wolf behavior are not restricted. The board uses bounded
+maps, and cleanup is shared at most once per game tick. These are design
+bounds, not measured MSPT improvements. Dedicated movement tests remain open.

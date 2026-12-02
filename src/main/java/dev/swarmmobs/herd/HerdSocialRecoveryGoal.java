@@ -2,6 +2,10 @@ package dev.swarmmobs.herd;
 
 import dev.swarmmobs.config.SwarmConfig;
 import java.util.EnumSet;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.UUID;
+import java.util.WeakHashMap;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.ai.goal.Goal;
 import net.minecraft.world.entity.animal.Animal;
@@ -13,8 +17,15 @@ public final class HerdSocialRecoveryGoal extends Goal {
     private long nextSample = -1L;
     private long endTick;
     private boolean moving;
-    private long lastVisitedIncident = -1L;
-    private java.util.UUID lastVisitedPeer;
+    private static final Map<ServerLevel, HerdVisitBoard> BOARDS = new WeakHashMap<>();
+    private static final int MAX_RECENT_VISITS = 8;
+    private final Map<UUID, Long> recentVisits = new LinkedHashMap<>();
+    private HerdVisitBoard activeBoard;
+    private UUID reservedPeer;
+
+    private static HerdVisitBoard board(ServerLevel level) {
+        return BOARDS.computeIfAbsent(level, unused -> new HerdVisitBoard());
+    }
 
     public HerdSocialRecoveryGoal(Animal animal) {
         this.animal = animal;
@@ -35,6 +46,9 @@ public final class HerdSocialRecoveryGoal extends Goal {
         if (now < nextSample) return false;
         nextSample = HerdSocialRecoveryPolicy.later(now, HerdSocialRecoveryPolicy.SAMPLE_TICKS);
         peer = null;
+        recentVisits.values().removeIf(tick -> now < tick
+                || now - tick >= HerdSocialRecoveryPolicy.MEMORY_TICKS);
+        HerdVisitBoard visits = board(level);
         double best = Double.POSITIVE_INFINITY;
         for (Animal candidate : level.getEntitiesOfClass(Animal.class,
                 animal.getBoundingBox().inflate(8.0),
@@ -42,7 +56,8 @@ public final class HerdSocialRecoveryGoal extends Goal {
                         && HerdEvents.availableForSocial(other))) {
             long hurt = HerdSocialMemory.lastHurt(candidate, level);
             if (!HerdSocialRecoveryPolicy.recentAndQuiet(now, hurt)
-                    || (candidate.getUUID().equals(lastVisitedPeer) && hurt == lastVisitedIncident))
+                    || recentVisits.getOrDefault(candidate.getUUID(), -1L) == hurt
+                    || !visits.available(animal.getUUID(), candidate.getUUID(), now))
                 continue;
             double distance = animal.distanceToSqr(candidate);
             if (!HerdSocialRecoveryPolicy.visitDistance(distance) || distance >= best
@@ -56,10 +71,21 @@ public final class HerdSocialRecoveryGoal extends Goal {
     @Override
     public void start() {
         if (peer == null || !(animal.level() instanceof ServerLevel level)) return;
-        endTick = HerdSocialRecoveryPolicy.later(level.getGameTime(), HerdSocialRecoveryPolicy.VISIT_TICKS);
-        lastVisitedPeer = peer.getUUID();
-        lastVisitedIncident = HerdSocialMemory.lastHurt(peer, level);
+        long now = level.getGameTime();
+        HerdVisitBoard visits = board(level);
+        long hurt = HerdSocialMemory.lastHurt(peer, level);
+        if (!HerdEvents.availableForSocial(peer)
+                || !HerdSocialRecoveryPolicy.recentAndQuiet(now, hurt)
+                || !visits.claim(animal.getUUID(), peer.getUUID(), now)) return;
+        activeBoard = visits;
+        reservedPeer = peer.getUUID();
+        endTick = HerdSocialRecoveryPolicy.later(now, HerdSocialRecoveryPolicy.VISIT_TICKS);
+        // Even a failed path should not be retried for the same incident.
+        recentVisits.put(reservedPeer, hurt);
+        if (recentVisits.size() > MAX_RECENT_VISITS)
+            recentVisits.remove(recentVisits.keySet().iterator().next());
         moving = animal.getNavigation().moveTo(peer, 0.85);
+        if (!moving) releaseVisit();
     }
 
     @Override
@@ -77,6 +103,14 @@ public final class HerdSocialRecoveryGoal extends Goal {
     public void stop() {
         if (moving) animal.getNavigation().stop();
         moving = false;
+        releaseVisit();
         peer = null;
+    }
+
+    private void releaseVisit() {
+        if (activeBoard != null && reservedPeer != null)
+            activeBoard.release(animal.getUUID(), reservedPeer);
+        activeBoard = null;
+        reservedPeer = null;
     }
 }
