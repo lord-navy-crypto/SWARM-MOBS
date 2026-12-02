@@ -48,6 +48,7 @@ public final class HerdSocialRecoveryGoal extends Goal {
         peer = null;
         recentVisits.values().removeIf(tick -> now < tick
                 || now - tick >= HerdSocialRecoveryPolicy.MEMORY_TICKS);
+        if (!HerdSocialMemory.permitQuery(level, animal.getType())) return false;
         HerdVisitBoard visits = board(level);
         double best = Double.POSITIVE_INFINITY;
         for (Animal candidate : level.getEntitiesOfClass(Animal.class,

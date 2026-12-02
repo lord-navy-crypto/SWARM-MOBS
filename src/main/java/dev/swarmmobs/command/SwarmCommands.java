@@ -23,6 +23,7 @@ import dev.swarmmobs.data.SwarmAttachments;
 import dev.swarmmobs.algorithm.TargetObservation;
 import dev.swarmmobs.debug.SwarmDebugState;
 import dev.swarmmobs.debug.ServerTickSampler;
+import dev.swarmmobs.herd.HerdSocialMemory;
 import dev.swarmmobs.network.SwarmControlNetwork;
 import dev.swarmmobs.experiment.SwarmExperimentManager;
 import dev.swarmmobs.experiment.SwarmExperimentMetrics;
@@ -241,7 +242,9 @@ public final class SwarmCommands {
                 .then(Commands.literal("stop").executes(context ->
                         performance(context.getSource(), "stop")))
                 .then(Commands.literal("status").executes(context ->
-                        performance(context.getSource(), "status"))));
+                        performance(context.getSource(), "status")))
+                .then(Commands.literal("herd").executes(context ->
+                        performance(context.getSource(), "herd"))));
         root.then(experiment);
         root.then(ai);
         root.then(debug);
@@ -255,7 +258,9 @@ public final class SwarmCommands {
         } else if ("stop".equals(action)) {
             ServerTickSampler.stop(server);
         }
-        String report = ServerTickSampler.report(server);
+        String report = "herd".equals(action)
+                ? HerdSocialMemory.report(source.getLevel())
+                : ServerTickSampler.report(server);
         source.sendSuccess(() -> Component.literal(report), false);
         return 1;
     }

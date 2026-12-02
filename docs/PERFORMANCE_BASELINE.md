@@ -300,3 +300,18 @@ apply only to the optional calm recovery goal; ordinary wandering, breeding,
 vanilla panic and wolf behavior are not restricted. The board uses bounded
 maps, and cleanup is shared at most once per game tick. These are design
 bounds, not measured MSPT improvements. Dedicated movement tests remain open.
+
+## Event-driven social recovery index
+
+Social recovery now skips local entity queries entirely when the loaded
+server dimension has no recoverable incident for the visitor's species.
+The UUID-only index holds at most 4096 recent incidents per dimension;
+its species set is rebuilt only after a report, expiry/maturity deadline,
+or clock reset. The optional goal retains its staggered 40-tick sampling
+and visit admission limits. Expired incidents are removed on access; an
+unloaded animal can leave a short-lived hint, never a world or entity reference.
+`/swarmmobs performance herd` reports cumulative scan and skipped-sample counts
+for the command source dimension. These counts concern only social recovery,
+not the separate panic goal or whole server. The focused runtime test records
+a real sheep damage event and checks maturity and expiry; it does not validate
+actual group movement. No CPU or TPS improvement is claimed without benchmarks.
