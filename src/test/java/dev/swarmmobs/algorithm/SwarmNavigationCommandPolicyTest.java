@@ -36,7 +36,8 @@ class SwarmNavigationCommandPolicyTest {
 
     @Test
     void significantTargetChangeBypassesWaitingInterval() {
-        assertEquals(TARGET_CHANGED, decide(true, false, 101, 100, 10.4, 64, 20, 1));
+        assertEquals(TARGET_CHANGED, decide(true, false, 101, 100, 10.6, 64, 20, 1));
+        assertEquals(TARGET_CHANGED, decide(true, true, 101, 100, 10.4, 64, 20, 1));
         assertEquals(TARGET_CHANGED, decide(true, true, 101, 100, 10, 64.6, 20, 1));
     }
 
@@ -44,6 +45,8 @@ class SwarmNavigationCommandPolicyTest {
     void subBlockJitterDoesNotForceExcessiveRepath() {
         assertEquals(SKIP, decide(true, false, 101, 100, 10.1, 64.1, 20.1, 1));
         assertEquals(SKIP, decide(true, false, 101, 100, 10.25, 64, 20, 1));
+        assertEquals(SKIP, decide(true, false, 101, 100, 10.4, 64, 20, 1));
+        assertEquals(REFRESH_ACTIVE, decide(true, false, 120, 100, 10.4, 64, 20, 1));
     }
 
     @Test

@@ -1260,7 +1260,8 @@ public final class SwarmApproachGoal extends Goal {
                 mob.getX() - progressSampleX,
                 mob.getZ() - progressSampleZ
         );
-        if (!state.hasDestination()) {
+        // A rejected or never-issued native command is not physical stall evidence.
+        if (!commandIssued || !state.hasDestination()) {
             resetProgressSample();
             return;
         }

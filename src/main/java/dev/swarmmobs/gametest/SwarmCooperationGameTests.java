@@ -778,54 +778,76 @@ public final class SwarmCooperationGameTests {
                 state.updateLocalPlan(0, 0, SwarmRole.FLANK_LEFT,
                         target.x, target.z, 0.0, 0.0);
             };
+            // Register all observations before the test starts ticking. This
+            // avoids nested scheduler callbacks and makes timeout failures diagnostic.
+            final BlockPos[] expectedCell = new BlockPos[1];
+            final boolean[] finished = {false};
+            Runnable finish = () -> {
+                if (!finished[0]) {
+                    finished[0] = true;
+                    goal.stop();
+                    restore.run();
+                }
+            };
             helper.runAfterDelay(3, () -> {
                 try {
                     maintainPlan.run();
-                    BlockPos cell = BlockPos.containing(target.x, zombie.getY(), target.z);
+                    state.clearShortZombieFlank();
+                    state.updateRouteSpacingPlan(false, 0);
+                    state.updateZombieBowLaneYieldPlan(false);
+                    expectedCell[0] = BlockPos.containing(target.x, zombie.getY(), target.z);
                     long before = state.waypointExecution().acceptedCommands();
                     goal.start();
                     if (state.waypointExecution().acceptedCommands() <= before) {
+                        finish.run();
                         helper.fail("Stationary fixture must first accept a genuine native path");
-                        return;
                     }
-                    Runnable sample = new Runnable() {
-                        private int samples;
-                        @Override public void run() {
-                            try {
-                                maintainPlan.run();
-                                goal.tick();
-                                long tick = helper.getLevel().getGameTime();
-                                int stalls = SwarmRouteFailureRegistry.failureCount(helper.getLevel(),
-                                        SwarmAgentArchetype.ASSAULT,
-                                        SwarmRouteFailureCause.NAVIGATION_STALLED, cell, tick);
-                                if (stalls > 0) {
-                                    goal.stop();
-                                    restore.run();
-                                    helper.succeed();
-                                    return;
-                                }
-                                if (++samples >= 30) {
-                                    helper.fail("No physical stall recorded for accepted stationary route; accepted="
-                                            + state.waypointExecution().acceptedCommands()
-                                            + ", rejections=" + state.navigationCommandRejections()
-                                            + ", recoveryAttempts=" + state.recoveryPlanningAttempts());
-                                    return;
-                                }
-                                helper.runAfterDelay(1, this);
-                            } catch (RuntimeException | Error exception) {
-                                goal.stop();
-                                restore.run();
-                                throw exception;
-                            }
-                        }
-                    };
-                    helper.runAfterDelay(1, sample);
+                    System.out.println("SWARM_STALL_FIXTURE started cell=" + expectedCell[0]
+                            + " position=" + zombie.position());
                 } catch (RuntimeException | Error exception) {
-                    goal.stop();
-                    restore.run();
+                    finish.run();
                     throw exception;
                 }
             });
+            for (int i = 1; i <= 30; i++) {
+                final int sample = i;
+                helper.runAfterDelay(3 + sample, () -> {
+                    if (finished[0]) return;
+                    try {
+                        maintainPlan.run();
+                        state.clearShortZombieFlank();
+                        state.updateRouteSpacingPlan(false, 0);
+                        state.updateZombieBowLaneYieldPlan(false);
+                        goal.tick();
+                        long tick = helper.getLevel().getGameTime();
+                        int stalls = SwarmRouteFailureRegistry.failureCount(helper.getLevel(),
+                                SwarmAgentArchetype.ASSAULT,
+                                SwarmRouteFailureCause.NAVIGATION_STALLED, expectedCell[0], tick);
+                        if (sample % 6 == 0 || stalls > 0) {
+                            System.out.println("SWARM_STALL_FIXTURE sample=" + sample
+                                    + " worldTick=" + tick + " position=" + zombie.position()
+                                    + " destination=" + state.destinationX() + "," + state.destinationZ()
+                                    + " nativeDone=" + zombie.getNavigation().isDone()
+                                    + " accepted=" + state.waypointExecution().acceptedCommands()
+                                    + " rejected=" + state.navigationCommandRejections()
+                                    + " stalls=" + stalls);
+                        }
+                        if (stalls > 0) {
+                            finish.run();
+                            helper.succeed();
+                        } else if (sample == 30) {
+                            finish.run();
+                            helper.fail("No physical stall recorded for accepted stationary route; accepted="
+                                    + state.waypointExecution().acceptedCommands()
+                                    + ", rejections=" + state.navigationCommandRejections()
+                                    + ", recoveryAttempts=" + state.recoveryPlanningAttempts());
+                        }
+                    } catch (RuntimeException | Error exception) {
+                        finish.run();
+                        throw exception;
+                    }
+                });
+            }
         } catch (RuntimeException | Error exception) {
             restore.run();
             throw exception;

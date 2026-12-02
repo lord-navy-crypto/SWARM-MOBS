@@ -11,9 +11,10 @@ public final class SwarmNavigationCommandPolicy {
     public static final int DONE_RETRY_TICKS = 8;
     public static final int ACTIVE_REFRESH_TICKS = 20;
 
-    // Movement target changes greater than a quarter block invalidate the
-    // current path. Minor oscillations are tolerated to avoid path thrashing.
-    private static final double TARGET_CHANGE_SQUARED = 0.25 * 0.25;
+    // An active path tolerates minor formation jitter; a completed path
+    // still reacts to quarter-block shifts. Larger changes remain immediate.
+    private static final double ACTIVE_TARGET_CHANGE_SQUARED = 0.5 * 0.5;
+    private static final double DONE_TARGET_CHANGE_SQUARED = 0.25 * 0.25;
     private static final double VERTICAL_CHANGE = 0.5;
     private static final double SPEED_CHANGE = 0.05;
 
@@ -40,7 +41,9 @@ public final class SwarmNavigationCommandPolicy {
         }
         double dx = x - lastX;
         double dz = z - lastZ;
-        if (dx * dx + dz * dz > TARGET_CHANGE_SQUARED
+        double targetChangeSquared = navigationDone
+                ? DONE_TARGET_CHANGE_SQUARED : ACTIVE_TARGET_CHANGE_SQUARED;
+        if (dx * dx + dz * dz > targetChangeSquared
                 || Math.abs(y - lastY) > VERTICAL_CHANGE) {
             return Decision.TARGET_CHANGED;
         }
