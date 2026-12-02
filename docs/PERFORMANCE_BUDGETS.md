@@ -48,3 +48,4 @@ No CPU/TPS percentage improvement is claimed until an equivalent in-game profile
 - Role preferences are deterministic and use the existing stable formation slot and previous-side memory; no per-tick randomization or centralized coordinator is added.
 - The final crowd waypoint uses the same self-to-destination approach axis as its loaded-block feasibility probes; do not validate one axis and apply another.
 - Four-species occupancy uses squared X/Z deltas directly, avoiding a temporary vector and square root for each peer comparison.
+- Capability-slot and vacant-flank ranks now count unique preceding UUIDs in the capped local roster instead of building and sorting temporary roster lists for every mob. Results remain deterministic and independent of neighbor iteration order.

@@ -3,9 +3,9 @@ package dev.swarmmobs.algorithm;
 import dev.swarmmobs.agent.SwarmAgentArchetype;
 import dev.swarmmobs.agent.SwarmRole;
 import dev.swarmmobs.agent.SwarmTaskType;
-import java.util.ArrayList;
-import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -33,10 +33,10 @@ public final class SwarmLocalRoleCoveragePolicy {
         }
 
         // The currently observed Spider role, rather than its expected rank,
-        // determines which flank is actually covered *right now*.
+        // determines which flank is actually covered right now.
         boolean leftCovered = false;
         boolean rightCovered = false;
-        List<UUID> assaultIds = new ArrayList<>();
+        Set<UUID> assaultIds = new HashSet<>();
         assaultIds.add(selfId);
         for (Member member : nearby) {
             if (member == null || member.id() == null
@@ -50,30 +50,35 @@ public final class SwarmLocalRoleCoveragePolicy {
             }
         }
         if (leftCovered && rightCovered) return ordinary;
-        assaultIds = assaultIds.stream().distinct()
-                .sorted(Comparator.naturalOrder()).toList();
-        if (assaultIds.size() < 2) return ordinary;
+
+        // UUID rank is independent of neighbor iteration order. Counting the
+        // preceding IDs avoids sorting a temporary roster for every mob.
+        int rank = 0;
+        for (UUID id : assaultIds) {
+            if (id.compareTo(selfId) < 0) rank++;
+        }
+        int availableAssaults = assaultIds.size();
+        if (availableAssaults < 2) return ordinary;
 
         // Keep one eligible Zombie attacking from the front. Next eligible
         // Zombies fill currently vacant sides deterministically by UUID.
-        int rank = assaultIds.indexOf(selfId);
         if (rank == 0) {
             return new Coverage(SwarmRole.CHASER, false,
-                    original != SwarmRole.CHASER, assaultIds.size());
+                    original != SwarmRole.CHASER, availableAssaults);
         }
         int firstFiller = 1;
         if (!leftCovered) {
             if (rank == firstFiller) {
                 return new Coverage(SwarmRole.FLANK_LEFT,
-                        true, false, assaultIds.size());
+                        true, false, availableAssaults);
             }
             firstFiller++;
         }
         if (!rightCovered && rank == firstFiller) {
             return new Coverage(SwarmRole.FLANK_RIGHT,
-                    true, false, assaultIds.size());
+                    true, false, availableAssaults);
         }
-        return new Coverage(original, false, false, assaultIds.size());
+        return new Coverage(original, false, false, availableAssaults);
     }
 
     private static boolean isCommittedWorker(SwarmTaskType task) {
