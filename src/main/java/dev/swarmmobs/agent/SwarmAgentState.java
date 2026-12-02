@@ -169,6 +169,9 @@ public final class SwarmAgentState {
     private SwarmSpecialization specialization = SwarmSpecialization.RESERVE;
     private long specializationSinceTick = Long.MIN_VALUE;
     private long specializationSwitchCount;
+    private SwarmTaskType pendingSpecializationTask;
+    private SwarmSpecialization pendingSpecialization;
+    private long pendingSpecializationSinceTick = Long.MIN_VALUE;
     private final EnumMap<SwarmTaskType, Double> taskExperience =
             new EnumMap<>(SwarmTaskType.class);
 
@@ -744,6 +747,19 @@ public final class SwarmAgentState {
             long gameTick,
             int minHoldTicks
     ) {
+        // Preserve the legacy cooldown-only overload for direct callers and
+        // focused tests. Runtime planning uses the explicit candidate lease.
+        return stabilizeSpecialization(candidateTask, candidateSpecialization,
+                gameTick, minHoldTicks, 0);
+    }
+
+    public SwarmSpecialization stabilizeSpecialization(
+            SwarmTaskType candidateTask,
+            SwarmSpecialization candidateSpecialization,
+            long gameTick,
+            int minHoldTicks,
+            int candidateHysteresisTicks
+    ) {
         SwarmTaskType nextTask = candidateTask == null
                 ? SwarmTaskType.RESERVE
                 : candidateTask;
@@ -751,20 +767,32 @@ public final class SwarmAgentState {
                 ? SwarmSpecialization.RESERVE
                 : candidateSpecialization;
         int hold = Math.max(0, minHoldTicks);
+        int candidateHold = Math.max(0, candidateHysteresisTicks);
 
         if (specializationSinceTick == Long.MIN_VALUE) {
             if (nextTask != currentTask) clearRecentNavigationPathFailure();
             currentTask = nextTask;
             specialization = nextSpecialization;
             specializationSinceTick = gameTick;
+            clearPendingSpecialization();
             return specialization;
         }
 
         if (nextTask == currentTask && nextSpecialization == specialization) {
+            clearPendingSpecialization();
             return specialization;
         }
 
-        if (gameTick - specializationSinceTick < hold) {
+        if (pendingSpecializationTask != nextTask
+                || pendingSpecialization != nextSpecialization
+                || gameTick < pendingSpecializationSinceTick) {
+            pendingSpecializationTask = nextTask;
+            pendingSpecialization = nextSpecialization;
+            pendingSpecializationSinceTick = gameTick;
+        }
+
+        if (gameTick - specializationSinceTick < hold
+                || gameTick - pendingSpecializationSinceTick < candidateHold) {
             return specialization;
         }
 
@@ -773,7 +801,14 @@ public final class SwarmAgentState {
         specialization = nextSpecialization;
         specializationSinceTick = gameTick;
         specializationSwitchCount++;
+        clearPendingSpecialization();
         return specialization;
+    }
+
+    private void clearPendingSpecialization() {
+        pendingSpecializationTask = null;
+        pendingSpecialization = null;
+        pendingSpecializationSinceTick = Long.MIN_VALUE;
     }
 
     public void resetActiveSpecialization() {
@@ -781,6 +816,7 @@ public final class SwarmAgentState {
         currentTask = SwarmTaskType.RESERVE;
         specialization = SwarmSpecialization.RESERVE;
         specializationSinceTick = Long.MIN_VALUE;
+        clearPendingSpecialization();
     }
 
     public void updateTaskExperience(

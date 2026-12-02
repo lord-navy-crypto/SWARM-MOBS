@@ -116,6 +116,7 @@ public final class SwarmConfig {
     public static final ModConfigSpec.IntValue NEST_MIN_GROUP_SIZE;
     public static final ModConfigSpec.BooleanValue DIVISION_OF_LABOR_ENABLED;
     public static final ModConfigSpec.IntValue SPECIALIZATION_MIN_HOLD_TICKS;
+    public static final ModConfigSpec.IntValue SPECIALIZATION_CANDIDATE_HYSTERESIS_TICKS;
     public static final ModConfigSpec.DoubleValue SPECIALIZATION_EXPERIENCE_GAIN;
     public static final ModConfigSpec.DoubleValue SPECIALIZATION_EXPERIENCE_DECAY;
 
@@ -540,6 +541,10 @@ public final class SwarmConfig {
         SPECIALIZATION_MIN_HOLD_TICKS = BUILDER
                 .comment("Minimum time a dynamic specialization is held before switching to another task.")
                 .defineInRange("minHoldTicks", 30, 0, 400);
+
+        SPECIALIZATION_CANDIDATE_HYSTERESIS_TICKS = BUILDER
+                .comment("A replacement task/specialization must remain the same for this many ticks before it can replace the current assignment.")
+                .defineInRange("candidateHysteresisTicks", 12, 0, 100);
 
         SPECIALIZATION_EXPERIENCE_GAIN = BUILDER
                 .comment("Experience reinforcement added to the active task on each planning update.")

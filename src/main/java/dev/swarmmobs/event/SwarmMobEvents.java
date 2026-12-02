@@ -494,7 +494,8 @@ public final class SwarmMobEvents {
                     assignment.task(),
                     specializationCandidate,
                     gameTick,
-                    SwarmConfig.SPECIALIZATION_MIN_HOLD_TICKS.get()
+                    SwarmConfig.SPECIALIZATION_MIN_HOLD_TICKS.get(),
+                    SwarmConfig.SPECIALIZATION_CANDIDATE_HYSTERESIS_TICKS.get()
             );
 
             state.updateTaskExperience(

@@ -195,3 +195,7 @@ A Zombie/Assault agent that receives repeated real Minecraft PLAN navigation fai
 ### Runtime verification of failed Zombie flank reassignment
 
 The focused NeoForge GameTest suite now seeds two distinct navigation rejection observations on a real Zombie's left-flank assignment, then verifies that the live server planner switches it to the open right flank and retains that recovery role lease. The 20/50/100 scale fixture also reports formation-slot and specialization switches alongside tactical role changes, allowing role churn to be attributed to the underlying assignment layer rather than guessed from aggregate counts.
+
+### Specialization candidate hysteresis
+
+Task/specialization replacement now has two independent gates: the existing minimum assignment hold and a new candidate-stability window (default 12 ticks). A replacement task must remain unchanged across that window before it can commit; if the candidate oscillates or returns to the current task, the pending replacement is reset. Urgent combat-role recovery remains on its separate faster path. The live 20/50/100 diagnostics expose specialization and role switch counts so the next server run can quantify whether this reduces assignment churn.
