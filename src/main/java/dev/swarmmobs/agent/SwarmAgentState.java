@@ -917,7 +917,7 @@ public final class SwarmAgentState {
         navigationPathFailureRole = failedRole;
     }
 
-    /** A newly accepted tactical PLAN proves the current role route can proceed. */
+    /** Any newly accepted Minecraft navigation command proves the current route can proceed. */
     public void clearRecentNavigationPathFailure() {
         navigationPathFailureTick = Long.MIN_VALUE;
         navigationPathFailureRole = null;

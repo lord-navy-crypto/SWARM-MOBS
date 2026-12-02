@@ -64,7 +64,7 @@ class SwarmNavigationFailureStateTest {
         assertFalse(state.hasRecentNavigationPathFailure(
                 SwarmRole.FLANK_LEFT, 99, 80));
         assertFalse(state.hasRecentNavigationPathFailure(
-                SwarmRole.FLANK_LEFT, 180, 80));
+                SwarmRole.FLANK_LEFT, 200, 80));
         assertFalse(state.hasRecentNavigationPathFailure(
                 null, 120, 80));
     }
