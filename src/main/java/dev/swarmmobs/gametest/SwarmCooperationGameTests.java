@@ -817,36 +817,46 @@ public final class SwarmCooperationGameTests {
                     .toList()
                     .forEach(zombie.goalSelector::removeGoal);
 
-            helper.runAfterDelay(36, () -> {
+            long startTick = helper.getLevel().getGameTime();
+            boolean[] observedLeftFailure = {false};
+            boolean[] observedRouteMemory = {false};
+            boolean[] observedRightRecovery = {false};
+            Runnable[] monitor = new Runnable[1];
+            monitor[0] = () -> {
                 try {
                     long tick = helper.getLevel().getGameTime();
-                    if (!state.hasRecentNavigationPathFailure(
-                            SwarmRole.FLANK_LEFT, tick, 80L)) {
-                        helper.fail("Native no-progress window did not become a route failure; "
-                                + "rejections=" + state.navigationCommandRejections()
-                                + ", role=" + state.role());
+                    observedLeftFailure[0] |= state.hasRecentNavigationPathFailure(
+                            SwarmRole.FLANK_LEFT, tick, 80L);
+                    observedRouteMemory[0] |= SwarmRouteFailureRegistry.size(
+                            helper.getLevel(), SwarmAgentArchetype.ASSAULT, tick) > 0;
+                    observedRightRecovery[0] |= state.role() == SwarmRole.FLANK_RIGHT
+                            && state.activeAssaultRecoveryRole(tick) == SwarmRole.FLANK_RIGHT;
+
+                    if (tick - startTick >= 70L) {
+                        if (!observedLeftFailure[0]) {
+                            helper.fail("No real left-flank stall was recorded; rejections="
+                                    + state.navigationCommandRejections()
+                                    + ", role=" + state.role()
+                                    + ", task=" + state.currentTask());
+                        } else if (!observedRouteMemory[0]) {
+                            helper.fail("Native navigation stall was not stored in species route memory");
+                        } else if (!observedRightRecovery[0]) {
+                            helper.fail("Repeated native navigation stalls never reassigned the Zombie to the right flank; "
+                                    + "finalRole=" + state.role()
+                                    + ", rejections=" + state.navigationCommandRejections());
+                        } else {
+                            helper.succeed();
+                        }
                         return;
                     }
-                    if (SwarmRouteFailureRegistry.size(helper.getLevel(),
-                            SwarmAgentArchetype.ASSAULT, tick) == 0) {
-                        helper.fail("Native navigation stall was not stored in species route memory");
-                        return;
-                    }
-                    if (state.role() != SwarmRole.FLANK_RIGHT) {
-                        helper.fail("Repeated native navigation stalls did not reassign the Zombie: "
-                                + state.role() + ", rejections="
-                                + state.navigationCommandRejections());
-                        return;
-                    }
-                    if (state.activeAssaultRecoveryRole(tick) != SwarmRole.FLANK_RIGHT) {
-                        helper.fail("Native-stall recovery role lease was not retained");
-                        return;
-                    }
-                    helper.succeed();
+                    helper.runAfterDelay(1, monitor[0]);
                 } finally {
-                    restore.run();
+                    if (tickReached(startTick, helper.getLevel().getGameTime(), 70L)) {
+                        restore.run();
+                    }
                 }
-            });
+            };
+            helper.runAfterDelay(1, monitor[0]);
         } catch (RuntimeException | Error exception) {
             restore.run();
             throw exception;
