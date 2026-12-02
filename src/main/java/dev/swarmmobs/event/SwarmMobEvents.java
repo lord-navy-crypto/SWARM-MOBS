@@ -1096,7 +1096,7 @@ public final class SwarmMobEvents {
                         .map(peer -> new Vec2(peer.getX(), peer.getZ()))
                         .toList();
                 var possibilities = SwarmFourSpeciesRoutePolicy.propose(
-                        trafficType, new Vec2(mob.getX(), mob.getZ()),
+                        profile.archetype(), new Vec2(mob.getX(), mob.getZ()),
                         plannedDestination,
                         new Vec2(selection.player().getX(),
                                 selection.player().getZ()),
