@@ -759,7 +759,7 @@ public final class SwarmCooperationGameTests {
             SwarmConfig.ROLE_HYSTERESIS_TICKS.set(0);
             SwarmConfig.SPECIALIZATION_MIN_HOLD_TICKS.set(200);
             SwarmConfig.SPECIALIZATION_CANDIDATE_HYSTERESIS_TICKS.set(200);
-            SwarmConfig.NAV_STUCK_WINDOW_TICKS.set(12);
+            SwarmConfig.NAV_STUCK_WINDOW_TICKS.set(24);
             SwarmConfig.NAV_RECOVERY_DURATION_TICKS.set(6);
             SwarmConfig.NAV_OBSTACLE_AVOIDANCE_ENABLED.set(false);
 
@@ -817,41 +817,39 @@ public final class SwarmCooperationGameTests {
                     .toList()
                     .forEach(zombie.goalSelector::removeGoal);
 
-            long startTick = helper.getLevel().getGameTime();
-            boolean[] observedLeftFailure = {false};
-            boolean[] observedRouteMemory = {false};
-            boolean[] observedRightRecovery = {false};
-            Runnable[] monitor = new Runnable[1];
-            monitor[0] = () -> {
+            helper.runAfterDelay(70, () -> {
                 try {
                     long tick = helper.getLevel().getGameTime();
-                    observedLeftFailure[0] |= state.hasRecentNavigationPathFailure(
-                            SwarmRole.FLANK_LEFT, tick, 80L);
-                    observedRouteMemory[0] |= SwarmRouteFailureRegistry.size(
-                            helper.getLevel(), SwarmAgentArchetype.ASSAULT, tick) > 0;
-                    observedRightRecovery[0] |= state.role() == SwarmRole.FLANK_RIGHT
-                            && state.activeAssaultRecoveryRole(tick) == SwarmRole.FLANK_RIGHT;
-
-                    if (tick - startTick >= 70L) {
-                        if (!observedLeftFailure[0]) {
-                            helper.fail("No real left-flank stall was recorded; rejections="
-                                    + state.navigationCommandRejections()
-                                    + ", role=" + state.role()
-                                    + ", task=" + state.currentTask());
-                        } else if (!observedRouteMemory[0]) {
-                            helper.fail("Native navigation stall was not stored in species route memory");
-                        } else if (!observedRightRecovery[0]) {
-                            helper.fail("Repeated native navigation stalls never reassigned the Zombie to the right flank; "
-                                    + "finalRole=" + state.role()
-                                    + ", rejections=" + state.navigationCommandRejections());
-                        } else {
-                            helper.succeed();
-                        }
-                        restore.run();
+                    if (!state.hasRecentNavigationPathFailure(
+                            SwarmRole.FLANK_LEFT, tick, 80L)) {
+                        helper.fail("No real left-flank stall was recorded; rejections="
+                                + state.navigationCommandRejections()
+                                + ", role=" + state.role()
+                                + ", task=" + state.currentTask());
                         return;
                     }
-                    helper.runAfterDelay(1, monitor[0]);
-                } catch (RuntimeException | Error exception) {
+                    if (SwarmRouteFailureRegistry.size(helper.getLevel(),
+                            SwarmAgentArchetype.ASSAULT, tick) == 0) {
+                        helper.fail("Native navigation stall was not stored in species route memory");
+                        return;
+                    }
+                    if (state.role() != SwarmRole.FLANK_RIGHT) {
+                        helper.fail("Repeated native navigation stalls did not reassign the Zombie "
+                                + "to the right flank before a second recovery; finalRole="
+                                + state.role() + ", rejections="
+                                + state.navigationCommandRejections());
+                        return;
+                    }
+                    if (state.activeAssaultRecoveryRole(tick) != SwarmRole.FLANK_RIGHT) {
+                        helper.fail("Native-stall recovery role lease was not retained");
+                        return;
+                    }
+                    helper.succeed();
+                } finally {
+                    restore.run();
+                }
+            });
+        } catch (RuntimeException | Error exception) {
                     restore.run();
                     throw exception;
                 }
