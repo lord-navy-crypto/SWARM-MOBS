@@ -717,6 +717,140 @@ public final class SwarmCooperationGameTests {
     }
 
 
+
+    @PrefixGameTestTemplate(false)
+    @GameTest(batch = "swarm_focused_zombie_flank_recovery",
+            templateNamespace = SwarmMobs.MOD_ID,
+            template = TEMPLATE,
+            timeoutTicks = 70)
+    public static void realPathNavigationRejectionsTriggerZombieFlankRecovery(
+            GameTestHelper helper) {
+        SwarmRuntimeGameTests.TestPlayerHandle handle =
+                SwarmRuntimeGameTests.createTickingTestPlayer(helper, GameType.SURVIVAL);
+        var player = handle.player();
+        boolean previousEnabled = SwarmConfig.ENABLED.get();
+        boolean previousDivision = SwarmConfig.DIVISION_OF_LABOR_ENABLED.get();
+        int previousPlanInterval = SwarmConfig.PLAN_INTERVAL_TICKS.get();
+        int previousRoleHold = SwarmConfig.ROLE_HYSTERESIS_TICKS.get();
+        int previousSpecializationHold = SwarmConfig.SPECIALIZATION_MIN_HOLD_TICKS.get();
+        int previousCandidateHold = SwarmConfig.SPECIALIZATION_CANDIDATE_HYSTERESIS_TICKS.get();
+        boolean previousAvoidance = SwarmConfig.NAV_OBSTACLE_AVOIDANCE_ENABLED.get();
+        Runnable restore = () -> {
+            SwarmConfig.ENABLED.set(previousEnabled);
+            SwarmConfig.DIVISION_OF_LABOR_ENABLED.set(previousDivision);
+            SwarmConfig.PLAN_INTERVAL_TICKS.set(previousPlanInterval);
+            SwarmConfig.ROLE_HYSTERESIS_TICKS.set(previousRoleHold);
+            SwarmConfig.SPECIALIZATION_MIN_HOLD_TICKS.set(previousSpecializationHold);
+            SwarmConfig.SPECIALIZATION_CANDIDATE_HYSTERESIS_TICKS.set(previousCandidateHold);
+            SwarmConfig.NAV_OBSTACLE_AVOIDANCE_ENABLED.set(previousAvoidance);
+            handle.close();
+        };
+
+        try {
+            SwarmConfig.ENABLED.set(true);
+            SwarmConfig.DIVISION_OF_LABOR_ENABLED.set(true);
+            SwarmConfig.PLAN_INTERVAL_TICKS.set(1);
+            SwarmConfig.ROLE_HYSTERESIS_TICKS.set(0);
+            SwarmConfig.SPECIALIZATION_MIN_HOLD_TICKS.set(200);
+            SwarmConfig.SPECIALIZATION_CANDIDATE_HYSTERESIS_TICKS.set(200);
+            SwarmConfig.NAV_OBSTACLE_AVOIDANCE_ENABLED.set(false);
+
+            // Build a real sealed room. Vanilla PathNavigation must reject a
+            // route through the three-block perimeter; no synthetic failure
+            // counter is injected in this test.
+            for (int x = 0; x <= 4; x++) {
+                for (int z = 0; z <= 4; z++) {
+                    helper.setBlock(new BlockPos(x, 0, z), Blocks.STONE);
+                }
+            }
+            for (int y = 1; y <= 3; y++) {
+                for (int edge = 0; edge <= 4; edge++) {
+                    helper.setBlock(new BlockPos(edge, y, 0), Blocks.STONE);
+                    helper.setBlock(new BlockPos(edge, y, 4), Blocks.STONE);
+                    helper.setBlock(new BlockPos(0, y, edge), Blocks.STONE);
+                    helper.setBlock(new BlockPos(4, y, edge), Blocks.STONE);
+                }
+            }
+
+            Vec3 target = helper.absoluteVec(new Vec3(6.5, 1.5, 2.5));
+            player.setPos(target.x, target.y, target.z);
+            player.setNoGravity(true);
+            player.setInvulnerable(true);
+
+            Zombie zombie = helper.spawn(EntityType.ZOMBIE, new BlockPos(2, 1, 2));
+            zombie.setInvulnerable(true);
+            zombie.setTarget(player);
+            SwarmAgentState state = zombie.getData(SwarmAttachments.AGENT_STATE.get());
+            state.bindTacticalTarget(player.getUUID());
+            state.rememberTarget(player.getUUID(), helper.getTick(), true);
+            long now = helper.getLevel().getGameTime();
+            state.stabilizeSpecialization(SwarmTaskType.FLANK,
+                    SwarmSpecialization.FLANKER_LEFT, now, 200, 200);
+            state.stabilizeRole(SwarmRole.FLANK_LEFT, now, 0);
+            state.updateLocalPlan(0, 0, SwarmRole.FLANK_LEFT,
+                    player.getX(), player.getZ(), 0.0, 0.0);
+
+            SwarmApproachGoal goal = zombie.goalSelector.getAvailableGoals().stream()
+                    .map(wrapped -> wrapped.getGoal())
+                    .filter(SwarmApproachGoal.class::isInstance)
+                    .map(SwarmApproachGoal.class::cast)
+                    .findFirst()
+                    .orElse(null);
+            if (goal == null || !goal.canUse()) {
+                helper.fail("Real route-rejection fixture did not activate SwarmApproachGoal");
+                restore.run();
+                return;
+            }
+            zombie.goalSelector.removeGoal(goal);
+            goal.start();
+            if (state.navigationCommandRejections() < 1
+                    || !state.hasRecentNavigationPathFailure(
+                            SwarmRole.FLANK_LEFT, helper.getLevel().getGameTime(), 80L)) {
+                helper.fail("Minecraft PathNavigation did not reject the first sealed-room route");
+                goal.stop();
+                restore.run();
+                return;
+            }
+
+            helper.runAfterDelay(15, () -> {
+                try {
+                    // The first rejected endpoint is now beyond the bounded
+                    // retry delay. This invokes the same native moveTo path.
+                    goal.tick();
+                    helper.runAfterDelay(2, () -> {
+                        try {
+                            long tick = helper.getLevel().getGameTime();
+                            if (state.navigationCommandRejections() < 2) {
+                                helper.fail("Second native PathNavigation rejection was not observed");
+                                return;
+                            }
+                            if (state.role() != SwarmRole.FLANK_RIGHT) {
+                                helper.fail("Two real route rejections did not reassign the Zombie: "
+                                        + state.role());
+                                return;
+                            }
+                            if (state.activeAssaultRecoveryRole(tick) != SwarmRole.FLANK_RIGHT) {
+                                helper.fail("Native-route recovery lease was not retained");
+                                return;
+                            }
+                            helper.succeed();
+                        } finally {
+                            goal.stop();
+                            restore.run();
+                        }
+                    });
+                } catch (RuntimeException | Error exception) {
+                    goal.stop();
+                    restore.run();
+                    throw exception;
+                }
+            });
+        } catch (RuntimeException | Error exception) {
+            restore.run();
+            throw exception;
+        }
+    }
+
     @PrefixGameTestTemplate(false)
     @GameTest(batch = "swarm_focused_zombie_flank_recovery",
             templateNamespace = SwarmMobs.MOD_ID,

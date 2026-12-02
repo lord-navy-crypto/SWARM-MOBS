@@ -211,3 +211,7 @@ Ordinary peer arrivals/departures no longer cause already assigned Spider flanke
 ### Role lease correctness follow-up
 
 Stable role ownership is subordinate to an intentional specialization change. A Zombie whose flank is covered by a healthy Spider yields that lane, but only the lowest-UUID eligible Zombie on the displaced side may claim the newly vacant opposite flank; peers fall back to rear pressure rather than piling into one lane.
+
+### Native path-rejection recovery acceptance test
+
+A second Zombie recovery GameTest now builds a sealed, three-block-high room and sends a real Zombie toward a player outside it. The test observes two rejected native `PathNavigation.moveTo` commands, waits through the same retry backoff used in gameplay, and then checks that the server-side planner moves the Zombie from left flank to right flank and holds that role. It does not seed or fake the failure counter.
