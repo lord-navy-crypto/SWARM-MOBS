@@ -3,6 +3,7 @@ package dev.swarmmobs.gametest;
 import dev.swarmmobs.SwarmMobs;
 import dev.swarmmobs.agent.SwarmAgentState;
 import dev.swarmmobs.algorithm.SwarmPathBudgetRegistry;
+import dev.swarmmobs.algorithm.SwarmNavigationCommandTelemetry;
 import dev.swarmmobs.config.SwarmConfig;
 import dev.swarmmobs.data.SwarmAttachments;
 import dev.swarmmobs.debug.ServerTickSampler;
@@ -94,6 +95,7 @@ public final class SwarmMovementScaleGameTests {
             }
 
             var budgetBefore = SwarmPathBudgetRegistry.snapshot(level);
+            var commandBefore = SwarmNavigationCommandTelemetry.snapshot(level);
             ServerTickSampler.start(server);
             helper.runAfterDelay(SAMPLE_TICKS, () -> {
                 try {
@@ -126,27 +128,36 @@ public final class SwarmMovementScaleGameTests {
                         queries += state.plannerPathQueryCount();
                         rejections += state.navigationCommandRejections();
                         roleChanges += state.roleReassignmentCount();
+                        species.roleChanges += state.roleReassignmentCount();
+                        species.rejections += state.navigationCommandRejections();
+                        species.pathQueries += state.plannerPathQueryCount();
                         acceptedCommands += state.waypointExecution().acceptedCommands();
                         arrivedWaypoints += state.waypointExecution().arrivedWaypoints();
                         species.accepted += state.waypointExecution().acceptedCommands();
                         species.arrivals += state.waypointExecution().arrivedWaypoints();
                     }
                     var budgetAfter = SwarmPathBudgetRegistry.snapshot(level);
+                    var commandAfter = SwarmNavigationCommandTelemetry.snapshot(level);
                     String tickReport = ServerTickSampler.report(server);
                     ServerTickSampler.stop(server);
                     System.out.printf(Locale.ROOT,
-                            "SWARM_LIVE_SCALE mobs=%d ticks=%d alive=%d moved=%d targeted=%d activeNavigation=%d nearCurrentPlan=%d meanDisplacement=%.3f maxNeighborsAtSample=%d pathEvidenceQueries=%d commandRejections=%d roleChanges=%d acceptedCommands=%d arrivedWaypoints=%d levelGranted=%d levelDeferred=%d%n",
+                            "SWARM_LIVE_SCALE mobs=%d ticks=%d alive=%d moved=%d targeted=%d activeNavigation=%d nearCurrentPlan=%d meanDisplacement=%.3f maxNeighborsAtSample=%d pathEvidenceQueries=%d commandRejections=%d roleChanges=%d acceptedCommands=%d arrivedWaypoints=%d navIssued=%d navSkipped=%d navDoneRetry=%d navActiveRefresh=%d levelGranted=%d levelDeferred=%d%n",
                             count, SAMPLE_TICKS, alive, moved, targeted, activeNavigation,
                             nearPlannedPoint, totalDisplacement / count, peakNeighbors,
                             queries, rejections, roleChanges, acceptedCommands, arrivedWaypoints,
+                            commandAfter.issued() - commandBefore.issued(),
+                            commandAfter.skipped() - commandBefore.skipped(),
+                            commandAfter.retryDone() - commandBefore.retryDone(),
+                            commandAfter.periodicRefresh() - commandBefore.periodicRefresh(),
                             budgetAfter.reservationsGranted() - budgetBefore.reservationsGranted(),
                             budgetAfter.reservationsDeferred() - budgetBefore.reservationsDeferred());
                     System.out.println("SWARM_LIVE_SCALE " + count + " " + tickReport);
                     bySpecies.forEach((name, sample) -> System.out.printf(Locale.ROOT,
-                            "SWARM_SPECIES mobs=%s count=%d alive=%d moved=%d targeted=%d activeNavigation=%d meanDisplacement=%.3f acceptedCommands=%d arrivedWaypoints=%d%n",
+                            "SWARM_SPECIES mobs=%s count=%d alive=%d moved=%d targeted=%d activeNavigation=%d meanDisplacement=%.3f acceptedCommands=%d arrivedWaypoints=%d roleChanges=%d pathQueries=%d commandRejections=%d%n",
                             name, sample.total, sample.alive, sample.moved, sample.targeted,
                             sample.activeNavigation, sample.displacement / sample.total,
-                            sample.accepted, sample.arrivals));
+                            sample.accepted, sample.arrivals, sample.roleChanges,
+                            sample.pathQueries, sample.rejections));
 
                     // Smoke-test physical movement and local neighbor bounds.
                     // Near-current-plan is not proof of completion of a historical plan.
@@ -180,7 +191,7 @@ public final class SwarmMovementScaleGameTests {
 
     private static final class SpeciesMetrics {
         int total, alive, moved, targeted, activeNavigation;
-        long accepted, arrivals;
+        long accepted, arrivals, roleChanges, pathQueries, rejections;
         double displacement;
     }
 

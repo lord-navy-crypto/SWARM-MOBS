@@ -1,7 +1,6 @@
 package dev.swarmmobs.algorithm;
 
 import dev.swarmmobs.agent.SwarmRole;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
@@ -18,15 +17,26 @@ public final class SwarmSpiderFlankBalancePolicy {
         if (!coordinating || self == null || sameTargetSpiders == null) {
             return normal;
         }
-        List<UUID> known = new ArrayList<>();
-        known.add(self);
-        for (UUID peer : sameTargetSpiders) {
-            if (peer != null && !known.contains(peer)) known.add(peer);
+        int rank = 0;
+        int uniquePeers = 0;
+        for (int i = 0; i < sameTargetSpiders.size(); i++) {
+            UUID peer = sameTargetSpiders.get(i);
+            if (peer == null || peer.equals(self)) continue;
+            boolean duplicate = false;
+            for (int prior = 0; prior < i; prior++) {
+                if (peer.equals(sameTargetSpiders.get(prior))) {
+                    duplicate = true;
+                    break;
+                }
+            }
+            if (!duplicate) {
+                uniquePeers++;
+                if (peer.compareTo(self) < 0) rank++;
+            }
         }
-        if (known.size() < 2) return normal;
-        known.sort(UUID::compareTo);
-        int index = known.indexOf(self);
-        return index % 2 == 0 ? SwarmRole.FLANK_LEFT : SwarmRole.FLANK_RIGHT;
+        if (uniquePeers == 0) return normal;
+        return Math.floorMod(rank, 2) == 0
+                ? SwarmRole.FLANK_LEFT : SwarmRole.FLANK_RIGHT;
     }
 
     /**

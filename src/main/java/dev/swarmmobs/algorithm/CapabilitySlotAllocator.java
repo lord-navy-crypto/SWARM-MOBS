@@ -2,9 +2,7 @@ package dev.swarmmobs.algorithm;
 
 import dev.swarmmobs.agent.SwarmAgentArchetype;
 
-import java.util.HashSet;
 import java.util.List;
-import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -29,20 +27,26 @@ public final class CapabilitySlotAllocator {
             return 0;
         }
 
-        // The local roster is small and capped. De-duplicate IDs in one pass,
-        // then count the UUIDs preceding self instead of allocating and sorting
-        // a second list on every agent's planning sample.
-        Set<UUID> sameCapability = new HashSet<>();
-        for (Member member : localMembers) {
-            if (member != null && member.id() != null
-                    && member.archetype() == selfArchetype) {
-                sameCapability.add(member.id());
-            }
-        }
-
+        // The local roster is already capped. Count unique same-capability
+        // UUIDs preceding self with a bounded scan, avoiding one HashSet
+        // allocation for every mob on every planning sample.
         int rank = 0;
-        for (UUID id : sameCapability) {
-            if (id.compareTo(self) < 0) rank++;
+        for (int i = 0; i < localMembers.size(); i++) {
+            Member member = localMembers.get(i);
+            if (member == null || member.id() == null
+                    || member.id().equals(self)
+                    || member.archetype() != selfArchetype
+                    || member.id().compareTo(self) >= 0) continue;
+            boolean duplicate = false;
+            for (int prior = 0; prior < i; prior++) {
+                Member earlier = localMembers.get(prior);
+                if (earlier != null && member.id().equals(earlier.id())
+                        && earlier.archetype() == selfArchetype) {
+                    duplicate = true;
+                    break;
+                }
+            }
+            if (!duplicate) rank++;
         }
         return Math.floorMod(rank, slots);
     }
