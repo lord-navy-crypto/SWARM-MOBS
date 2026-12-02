@@ -245,20 +245,23 @@ only if the hive still has the debited state. No new item or persistent virtual
 inventory is introduced. This is an experimental game recipe, not a simulation
 of real honeybee metabolism. Runtime verification is required before release.
 
-## Optional passive animal herd awareness
+## Event-driven passive-animal herd alerts
 
-`herdAlertEnabled` (default false) installs a separate vanilla PanicGoal
-adapter for pigs, cows and sheep. It observes actual, visible, same-type nearby
-animals with current hurt/fire state, not an inferred hostile target. The
-original panic goal and vanilla breeding/tempting behavior remain installed.
-Peer sampling occurs at most once per 20 game ticks per animal while the
-optional goal is eligible. No shared target, rebroadcast, attack or block
-modification is added. A witnessed event permits a brief vanilla panic run;
-no manual route generation or forced chunk loading. Goal registration uses
-weak keys to prevent duplicate installation on rejoining the same entity.
-The adapter is limited to passive livestock, not villagers or illagers.
-The new focused unit tests cover cadence and alert eligibility, not live
-navigation; dedicated GameTests remain necessary before enabling by default.
+`herdAlertEnabled` (default false) installs a vanilla PanicGoal adapter for
+pigs, cows and sheep, but no longer makes every eligible animal repeatedly
+scan its neighborhood. A real positive-damage event or a burning animal
+publishes one local, same-species, line-of-sight alert. The source is
+coalesced for 20 ticks; each recipient receives a transient UUID-only signal
+with a 40-tick expiry. The PanicGoal performs an O(1) signal lookup and then
+uses vanilla panic navigation. Signals are bounded to 4,096 per dimension;
+expired signals are removed when checked, and oldest entries are evicted on
+overflow. No hostile target is assigned, no attack is added, and no blocks or
+chunks are modified/loaded. The original vanilla breeding and other goals
+remain installed. The system is limited to passive livestock, not villagers
+or illagers. Runtime GameTest verifies actual damage-event fanout to visible
+same-species peers and isolation from another species. The event fanout still
+performs one bounded local entity query per source incident; it is not a
+zero-cost or globally rate-limited operation.
 
 ## Optional livestock self-defense game mechanic
 
