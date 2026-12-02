@@ -58,3 +58,15 @@ Both successful and failed runs preserve JUnit XML/HTML reports and the GameTest
 console log as separate diagnostic artifacts. The runtime pipeline uses pipefail
 so logging cannot hide a nonzero Gradle or timeout exit status. These artifacts
 support failure investigation but do not establish a measured MSPT improvement.
+
+## Path-evidence waiter safety
+
+The per-level path-evidence FIFO is bounded to 4,096 UUID waiters. A zero-cost
+planning episode removes any stale queued demand; an episode that exceeds the
+current token cap is not allowed to retain an impossible head reservation.
+When the configured cap shrinks, queued requests that can no longer fit are
+pruned immediately. Active waiters retain insertion order when their request
+tick is refreshed. These safeguards prevent stale or impossible path queries
+from protecting tokens indefinitely and bound queue memory independently of
+the number of loaded mobs. JUnit covers zero-cost cancellation, cap shrink,
+FIFO service, expiry, cancellation and queue capacity.

@@ -16,6 +16,7 @@ import java.util.UUID;
  */
 public final class SwarmPathQueryBudget {
     private static final long WAITING_TIMEOUT_TICKS = 40L;
+    public static final int MAX_WAITERS = 4096;
 
     public record Snapshot(int tokenLimit, int reservedTokens, int waiters,
                            long reservationsGranted, long reservationsDeferred) {}
@@ -31,17 +32,22 @@ public final class SwarmPathQueryBudget {
     private final LinkedHashMap<UUID, WaitingRequest> waiting = new LinkedHashMap<>();
 
     public boolean tryReserve(UUID requester, long tick, int requestedTokens, int maxTokensPerTick) {
-        if (requester == null || requestedTokens < 0 || maxTokensPerTick < 0) {
+        if (requester == null || tick < 0 || requestedTokens < 0 || maxTokensPerTick < 0) {
             throw new IllegalArgumentException("Invalid path evidence reservation");
         }
 
         refresh(tick, maxTokensPerTick);
         if (requestedTokens == 0) {
+            // A completed/no-op planning episode must not leave an obsolete
+            // reservation at the head of the FIFO queue.
+            waiting.remove(requester);
             return true;
         }
         if (requestedTokens > tokenLimit) {
-            // Reject reservations that cannot ever fit without filling the FIFO
-            // with an impossible head request.
+            // A request larger than the current cap can never be granted.
+            // Remove any older reservation so it cannot protect impossible
+            // tokens and block the rest of the queue.
+            waiting.remove(requester);
             deferred++;
             return false;
         }
@@ -55,7 +61,7 @@ public final class SwarmPathQueryBudget {
                 ? first.getValue().requiredTokens()
                 : 0;
         if (remainingTokens < requestedTokens + protectedTokens) {
-            waiting.put(requester, new WaitingRequest(tick, requestedTokens));
+            enqueue(requester, tick, requestedTokens);
             deferred++;
             return false;
         }
@@ -83,24 +89,48 @@ public final class SwarmPathQueryBudget {
         return new Snapshot(tokenLimit, usedTokens, waiting.size(), granted, deferred);
     }
 
+    private void enqueue(UUID requester, long tick, int requestedTokens) {
+        // put() refreshes the last-request tick without changing the existing
+        // insertion order, preserving FIFO priority for an active waiter.
+        if (waiting.containsKey(requester)) {
+            waiting.put(requester, new WaitingRequest(tick, requestedTokens));
+        } else if (waiting.size() < MAX_WAITERS) {
+            waiting.put(requester, new WaitingRequest(tick, requestedTokens));
+        }
+        // At capacity, deny without retaining another UUID. Deferred metrics
+        // still record the denied request and the queue remains memory-bounded.
+    }
+
     private void refresh(long tick, int maxTokensPerTick) {
-        int cap = Math.max(0, maxTokensPerTick);
+        if (tick < 0 || maxTokensPerTick < 0) {
+            throw new IllegalArgumentException("Invalid path evidence budget clock or cap");
+        }
+        int cap = maxTokensPerTick;
         if (tick != currentTick) {
             currentTick = tick;
             remainingTokens = cap;
             usedTokens = 0;
             tokenLimit = cap;
-            Iterator<Map.Entry<UUID, WaitingRequest>> iterator = waiting.entrySet().iterator();
-            while (iterator.hasNext()) {
-                long lastRequestTick = iterator.next().getValue().lastRequestTick();
-                if (tick < lastRequestTick || tick - lastRequestTick > WAITING_TIMEOUT_TICKS) {
-                    iterator.remove();
-                }
-            }
+            pruneWaiting(tick, cap);
         } else if (cap != tokenLimit) {
-            // Mid-tick config changes must not give back spent tokens.
+            // Mid-tick config changes must not give back spent tokens. Requests
+            // that can no longer fit are removed immediately rather than
+            // protecting a token reservation that the new cap cannot satisfy.
             tokenLimit = cap;
             remainingTokens = Math.max(0, cap - usedTokens);
+            pruneWaiting(tick, cap);
+        }
+    }
+
+    private void pruneWaiting(long tick, int cap) {
+        Iterator<Map.Entry<UUID, WaitingRequest>> iterator = waiting.entrySet().iterator();
+        while (iterator.hasNext()) {
+            WaitingRequest request = iterator.next().getValue();
+            if (tick < request.lastRequestTick()
+                    || tick - request.lastRequestTick() > WAITING_TIMEOUT_TICKS
+                    || request.requiredTokens() > cap) {
+                iterator.remove();
+            }
         }
     }
 }
