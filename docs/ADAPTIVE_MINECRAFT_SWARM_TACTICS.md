@@ -96,3 +96,13 @@ Unit tests and GameTests alone do NOT establish that the formation is
 visually convincing on arbitrary Minecraft terrain or that it wins fights.
 Manual tests should assess actual navigation progress, line-of-sight
 handoffs and multi-agent state transitions rather than purely the mode names.
+
+### Search coverage signal semantics
+
+Search-trail cells represent whether an area was recently visited, not how
+many 40-tick samples happened while an agent stood there. A cell can be
+refreshed only once per 120 ticks; repeated samples inside that interval do
+not stack its strength. A valid revisit refreshes one normalized signal, which
+then decays with the existing 360-tick half-life. This prevents stationary
+agents or overlapping sampling schedules from making one waypoint appear
+artificially more explored than it is.
