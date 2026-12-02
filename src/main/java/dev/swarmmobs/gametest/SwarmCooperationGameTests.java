@@ -214,28 +214,33 @@ public final class SwarmCooperationGameTests {
             SwarmConfig.DIVISION_OF_LABOR_ENABLED.set(true);
             SwarmConfig.TACTICAL_PATTERN_HYSTERESIS_TICKS.set(0);
 
-            for (int x = 0; x <= 15; x++) {
-                for (int z = 0; z <= 15; z++) {
+            // Keep every entity and support block inside the declared 5x4x5
+            // GameTest template. Two vertical layers provide twenty distinct
+            // spawn positions without relying on neighboring chunks.
+            for (int x = 0; x <= 4; x++) {
+                for (int z = 0; z <= 4; z++) {
                     helper.setBlock(new BlockPos(x, 0, z), Blocks.STONE);
                 }
             }
 
-            Vec3 target = helper.absoluteVec(new Vec3(7.5, 1.0, 2.5));
+            Vec3 target = helper.absoluteVec(new Vec3(2.5, 1.5, 0.5));
             player.setPos(target.x, target.y, target.z);
             player.setNoGravity(true);
             player.setInvulnerable(true);
 
-            // A dense 5x4 group starts on one side of a stationary target.
-            // The asymmetric approach makes SURROUND geometry observable.
-            int[][] positions = {
-                    {3, 9}, {5, 9}, {7, 9}, {9, 9}, {11, 9},
-                    {3, 11}, {5, 11}, {7, 11}, {9, 11}, {11, 11},
-                    {3, 13}, {5, 13}, {7, 13}, {9, 13}, {11, 13},
-                    {3, 15}, {5, 15}, {7, 15}, {9, 15}, {11, 15}
-            };
-            List<PathfinderMob> mobs = new ArrayList<>(positions.length);
-            for (int i = 0; i < positions.length; i++) {
-                BlockPos spawn = new BlockPos(positions[i][0], 1, positions[i][1]);
+            // A 5x2 footprint on two vertical levels starts on one side of
+            // the target. Every spawn remains inside the 5x4x5 test template.
+            List<BlockPos> positions = new ArrayList<>(20);
+            for (int y : new int[]{1, 3}) {
+                for (int z = 2; z <= 3; z++) {
+                    for (int x = 0; x <= 4; x++) {
+                        positions.add(new BlockPos(x, y, z));
+                    }
+                }
+            }
+            List<PathfinderMob> mobs = new ArrayList<>(positions.size());
+            for (int i = 0; i < positions.size(); i++) {
+                BlockPos spawn = positions.get(i);
                 PathfinderMob mob = switch (i % 4) {
                     case 0 -> helper.spawn(EntityType.SKELETON, spawn);
                     case 1 -> helper.spawn(EntityType.SPIDER, spawn);
@@ -352,10 +357,12 @@ public final class SwarmCooperationGameTests {
         boolean previousEnabled = SwarmConfig.ENABLED.get();
         boolean previousDivision = SwarmConfig.DIVISION_OF_LABOR_ENABLED.get();
         int previousPatternHold = SwarmConfig.TACTICAL_PATTERN_HYSTERESIS_TICKS.get();
+        int previousPlanInterval = SwarmConfig.PLAN_INTERVAL_TICKS.get();
         Runnable restore = () -> {
             SwarmConfig.ENABLED.set(previousEnabled);
             SwarmConfig.DIVISION_OF_LABOR_ENABLED.set(previousDivision);
             SwarmConfig.TACTICAL_PATTERN_HYSTERESIS_TICKS.set(previousPatternHold);
+            SwarmConfig.PLAN_INTERVAL_TICKS.set(previousPlanInterval);
             handle.close();
         };
 
@@ -363,20 +370,23 @@ public final class SwarmCooperationGameTests {
             SwarmConfig.ENABLED.set(true);
             SwarmConfig.DIVISION_OF_LABOR_ENABLED.set(true);
             SwarmConfig.TACTICAL_PATTERN_HYSTERESIS_TICKS.set(0);
+            // One-tick planning isolates the motion transitions while keeping
+            // the live player inside the declared 5x4x5 test footprint.
+            SwarmConfig.PLAN_INTERVAL_TICKS.set(1);
 
-            for (int x = 0; x <= 31; x++) {
-                for (int z = 0; z <= 16; z++) {
+            for (int x = 0; x <= 4; x++) {
+                for (int z = 0; z <= 4; z++) {
                     helper.setBlock(new BlockPos(x, 0, z), Blocks.STONE);
                 }
             }
 
-            Vec3 target = helper.absoluteVec(new Vec3(7.5, 1.5, 2.5));
+            Vec3 target = helper.absoluteVec(new Vec3(0.5, 1.5, 0.5));
             player.setPos(target.x, target.y, target.z);
             player.setNoGravity(true);
             player.setInvulnerable(true);
 
             int[][] positions = {
-                    {4, 8}, {6, 9}, {9, 8}, {11, 9}
+                    {0, 4}, {1, 4}, {3, 4}, {4, 4}
             };
             List<PathfinderMob> mobs = new ArrayList<>(positions.length);
             for (int i = 0; i < positions.length; i++) {
@@ -402,24 +412,28 @@ public final class SwarmCooperationGameTests {
                     return;
                 }
 
-                holdVelocity(helper, player, new Vec3(0.25, 0.0, 0.0), 12, () ->
-                        helper.runAfterDelay(2, () -> {
+                holdVelocity(helper, player, new Vec3(0.25, 0.0, 0.0), 4, () ->
+                        helper.runAfterDelay(1, () -> {
                             if (countPattern(mobs, "SWEEP") < 3) {
                                 restore.run();
                                 helper.fail("Moderately moving live target did not switch the squad to SWEEP");
                                 return;
                             }
 
-                            holdVelocity(helper, player, new Vec3(0.65, 0.0, 0.0), 12, () ->
-                                    helper.runAfterDelay(2, () -> {
+                            // Reset position between motion profiles so the
+                            // fast phase remains inside the 5x5 test footprint.
+                            player.setPos(target.x, target.y, target.z);
+                            player.setDeltaMovement(Vec3.ZERO);
+                            holdVelocity(helper, player, new Vec3(0.65, 0.0, 0.0), 4, () ->
+                                    helper.runAfterDelay(1, () -> {
                                         if (countPattern(mobs, "INTERCEPT") < 3) {
                                             restore.run();
                                             helper.fail("Fast moving live target did not switch the squad to INTERCEPT");
                                             return;
                                         }
 
-                                        holdVelocity(helper, player, Vec3.ZERO, 12, () ->
-                                                helper.runAfterDelay(2, () -> {
+                                        holdVelocity(helper, player, Vec3.ZERO, 4, () ->
+                                                helper.runAfterDelay(1, () -> {
                                                     try {
                                                         if (countPattern(mobs, "SURROUND") < 3) {
                                                             helper.fail("Stopped live target did not return the squad to SURROUND");
