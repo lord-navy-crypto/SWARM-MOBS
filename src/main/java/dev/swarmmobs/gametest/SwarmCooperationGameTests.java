@@ -847,9 +847,16 @@ public final class SwarmCooperationGameTests {
                         } else {
                             helper.succeed();
                         }
+                        restore.run();
                         return;
                     }
                     helper.runAfterDelay(1, monitor[0]);
+                } catch (RuntimeException | Error exception) {
+                    restore.run();
+                    throw exception;
+                }
+            };
+            helper.runAfterDelay(1, monitor[0]);
                 } finally {
                     if (tickReached(startTick, helper.getLevel().getGameTime(), 70L)) {
                         restore.run();
