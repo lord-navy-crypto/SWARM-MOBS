@@ -231,22 +231,31 @@ public final class SwarmCooperationGameTests {
             // A 5x2 footprint on two vertical levels starts on one side of
             // the target. Every spawn remains inside the 5x4x5 test template.
             List<BlockPos> positions = new ArrayList<>(20);
+            // Put the five Creepers on the farther row so this geometry test
+            // never triggers their native close-range fuse behavior.
             for (int y : new int[]{1, 3}) {
-                for (int z = 2; z <= 3; z++) {
-                    for (int x = 0; x <= 4; x++) {
-                        positions.add(new BlockPos(x, y, z));
-                    }
+                for (int x = 0; x <= 4; x++) {
+                    positions.add(new BlockPos(x, y, 4));
+                }
+            }
+            for (int y : new int[]{1, 3}) {
+                for (int x = 0; x <= 4; x++) {
+                    positions.add(new BlockPos(x, y, 3));
                 }
             }
             List<PathfinderMob> mobs = new ArrayList<>(positions.size());
             for (int i = 0; i < positions.size(); i++) {
                 BlockPos spawn = positions.get(i);
-                PathfinderMob mob = switch (i % 4) {
-                    case 0 -> helper.spawn(EntityType.SKELETON, spawn);
-                    case 1 -> helper.spawn(EntityType.SPIDER, spawn);
-                    case 2 -> helper.spawn(EntityType.CREEPER, spawn);
-                    default -> helper.spawn(EntityType.ZOMBIE, spawn);
-                };
+                PathfinderMob mob;
+                if (i < 5) {
+                    mob = helper.spawn(EntityType.CREEPER, spawn);
+                } else if (i < 10) {
+                    mob = helper.spawn(EntityType.SKELETON, spawn);
+                } else if (i < 15) {
+                    mob = helper.spawn(EntityType.SPIDER, spawn);
+                } else {
+                    mob = helper.spawn(EntityType.ZOMBIE, spawn);
+                }
                 mob.setNoGravity(true);
                 mob.setInvulnerable(true);
                 var movementSpeed = mob.getAttribute(Attributes.MOVEMENT_SPEED);
