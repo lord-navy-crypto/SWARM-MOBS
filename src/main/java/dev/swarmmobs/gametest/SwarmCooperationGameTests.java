@@ -845,7 +845,7 @@ public final class SwarmCooperationGameTests {
                 } finally {
                     restore.run();
                 }
-            });;
+            });
         } catch (RuntimeException | Error exception) {
             restore.run();
             throw exception;
