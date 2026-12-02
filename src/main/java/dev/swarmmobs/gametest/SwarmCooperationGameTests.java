@@ -850,12 +850,6 @@ public final class SwarmCooperationGameTests {
                 }
             });
         } catch (RuntimeException | Error exception) {
-                    restore.run();
-                    throw exception;
-                }
-            };
-            helper.runAfterDelay(1, monitor[0]);
-        } catch (RuntimeException | Error exception) {
             restore.run();
             throw exception;
         }
