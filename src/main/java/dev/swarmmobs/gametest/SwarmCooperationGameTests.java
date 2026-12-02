@@ -18,6 +18,13 @@ import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+import net.minecraft.world.entity.PathfinderMob;
+import net.minecraft.world.entity.ai.attributes.Attributes;
+import java.util.ArrayList;
+import java.util.EnumSet;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
 
 
 public final class SwarmCooperationGameTests {
@@ -179,5 +186,153 @@ public final class SwarmCooperationGameTests {
             return;
         }
         helper.succeed();
+    }
+
+
+    @PrefixGameTestTemplate(false)
+    @GameTest(batch = "swarm_focused_tactical_squad",
+            templateNamespace = SwarmMobs.MOD_ID,
+            template = TEMPLATE,
+            timeoutTicks = 90)
+    public static void twentyMixedMobsBuildOneSurroundPlanWithinNeighborBudget(
+            GameTestHelper helper) {
+        boolean previousEnabled = SwarmConfig.ENABLED.get();
+        boolean previousDivision = SwarmConfig.DIVISION_OF_LABOR_ENABLED.get();
+        int previousPatternHold = SwarmConfig.TACTICAL_PATTERN_HYSTERESIS_TICKS.get();
+        Runnable restore = () -> {
+            SwarmConfig.ENABLED.set(previousEnabled);
+            SwarmConfig.DIVISION_OF_LABOR_ENABLED.set(previousDivision);
+            SwarmConfig.TACTICAL_PATTERN_HYSTERESIS_TICKS.set(previousPatternHold);
+        };
+
+        try {
+            SwarmConfig.ENABLED.set(true);
+            SwarmConfig.DIVISION_OF_LABOR_ENABLED.set(true);
+            SwarmConfig.TACTICAL_PATTERN_HYSTERESIS_TICKS.set(0);
+
+            for (int x = 0; x <= 15; x++) {
+                for (int z = 0; z <= 15; z++) {
+                    helper.setBlock(new BlockPos(x, 0, z), Blocks.STONE);
+                }
+            }
+
+            var player = helper.makeMockPlayer(GameType.SURVIVAL);
+            Vec3 target = helper.absoluteVec(new Vec3(7.5, 1.0, 2.5));
+            player.setPos(target.x, target.y, target.z);
+            player.setNoGravity(true);
+            player.setInvulnerable(true);
+
+            // A dense 5x4 group starts on one side of a stationary target.
+            // The asymmetric approach makes SURROUND geometry observable.
+            int[][] positions = {
+                    {3, 9}, {5, 9}, {7, 9}, {9, 9}, {11, 9},
+                    {3, 11}, {5, 11}, {7, 11}, {9, 11}, {11, 11},
+                    {3, 13}, {5, 13}, {7, 13}, {9, 13}, {11, 13},
+                    {3, 15}, {5, 15}, {7, 15}, {9, 15}, {11, 15}
+            };
+            List<PathfinderMob> mobs = new ArrayList<>(positions.length);
+            for (int i = 0; i < positions.length; i++) {
+                BlockPos spawn = new BlockPos(positions[i][0], 1, positions[i][1]);
+                PathfinderMob mob = switch (i % 4) {
+                    case 0 -> helper.spawn(EntityType.SKELETON, spawn);
+                    case 1 -> helper.spawn(EntityType.SPIDER, spawn);
+                    case 2 -> helper.spawn(EntityType.CREEPER, spawn);
+                    default -> helper.spawn(EntityType.ZOMBIE, spawn);
+                };
+                mob.setNoGravity(true);
+                mob.setInvulnerable(true);
+                var movementSpeed = mob.getAttribute(Attributes.MOVEMENT_SPEED);
+                if (movementSpeed != null) {
+                    movementSpeed.setBaseValue(0.0);
+                }
+                mob.setTarget(player);
+                mobs.add(mob);
+            }
+
+            helper.runAfterDelay(42, () -> {
+                try {
+                    EnumSet<SwarmRole> roles = EnumSet.noneOf(SwarmRole.class);
+                    Set<Long> distinctDestinations = new HashSet<>();
+                    int targeted = 0;
+                    int inCombat = 0;
+                    int planned = 0;
+                    int surroundPlans = 0;
+                    int combinedArmsPlans = 0;
+                    int laneUsers = 0;
+
+                    for (PathfinderMob mob : mobs) {
+                        if (!mob.isAlive()) {
+                            helper.fail("A member of the 20-mob tactical squad did not survive the fixture");
+                            return;
+                        }
+                        SwarmAgentState state = mob.getData(SwarmAttachments.AGENT_STATE.get());
+                        if (state == null) {
+                            helper.fail("A mixed-species mob did not expose SwarmAgentState");
+                            return;
+                        }
+                        if (player.getUUID().equals(state.targetId())) targeted++;
+                        if (state.engagementMode()
+                                == dev.swarmmobs.algorithm.SwarmEngagementPolicy.Mode.COMBAT) {
+                            inCombat++;
+                        }
+                        if (state.hasDestination()) {
+                            planned++;
+                            long x = Math.round(state.destinationX() * 4.0);
+                            long z = Math.round(state.destinationZ() * 4.0);
+                            distinctDestinations.add((x << 32) ^ (z & 0xffffffffL));
+                        }
+                        if (state.neighborCount() > SwarmConfig.MAX_NEIGHBORS.get()) {
+                            helper.fail("Local neighbor count exceeded the configured cap: "
+                                    + state.neighborCount());
+                            return;
+                        }
+                        if (state.tacticalPattern().startsWith("SURROUND_")) surroundPlans++;
+                        if (state.tacticalPattern().contains("FULL_COMBINED_ARMS")) {
+                            combinedArmsPlans++;
+                        }
+                        if (state.crowdLaneUses() > 0) laneUsers++;
+                        roles.add(state.role());
+                    }
+
+                    if (targeted < 18 || inCombat < 18 || planned < 18) {
+                        helper.fail("The mixed squad did not converge on one live combat target: "
+                                + "targeted=" + targeted + ", combat=" + inCombat
+                                + ", planned=" + planned);
+                        return;
+                    }
+                    if (surroundPlans < 16) {
+                        helper.fail("The asymmetric 20-mob squad did not establish enough SURROUND plans: "
+                                + surroundPlans);
+                        return;
+                    }
+                    if (combinedArmsPlans < 12) {
+                        helper.fail("The local snapshots did not produce enough combined-arms plans: "
+                                + combinedArmsPlans);
+                        return;
+                    }
+                    if (laneUsers < 1 || distinctDestinations.size() < 5) {
+                        helper.fail("The squad did not demonstrate route diversity: laneUsers="
+                                + laneUsers + ", distinctDestinations=" + distinctDestinations.size());
+                        return;
+                    }
+                    if (!roles.containsAll(EnumSet.of(
+                            SwarmRole.CHASER,
+                            SwarmRole.FLANK_LEFT,
+                            SwarmRole.FLANK_RIGHT,
+                            SwarmRole.REAR_PRESSURE,
+                            SwarmRole.RANGED_SUPPORT))) {
+                        helper.fail("The mixed squad did not cover front, both flanks, rear, and ranged roles: "
+                                + roles);
+                        return;
+                    }
+                    helper.succeed();
+                } finally {
+                    restore.run();
+                }
+            });
+        } catch (RuntimeException | Error exception) {
+            restore.run();
+            throw exception;
+        }
     }
 }
