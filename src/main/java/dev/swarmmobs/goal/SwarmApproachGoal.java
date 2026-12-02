@@ -593,6 +593,7 @@ public final class SwarmApproachGoal extends Goal {
         if (!accepted) {
             if (mob.level() instanceof ServerLevel failedLevel) {
                 SwarmRouteFailureRegistry.reportFailure(failedLevel,
+                        SwarmAgentProfiles.profile(mob).archetype(),
                         BlockPos.containing(navigationX, navigationY, navigationZ), now);
             }
             commandIssued = false;
@@ -620,6 +621,7 @@ public final class SwarmApproachGoal extends Goal {
         lastRejectedTick = Long.MIN_VALUE;
         if (mob.level() instanceof ServerLevel acceptedLevel) {
             SwarmRouteFailureRegistry.reportSuccess(acceptedLevel,
+                    SwarmAgentProfiles.profile(mob).archetype(),
                     BlockPos.containing(navigationX, navigationY, navigationZ));
         }
         commandIssued = true;
@@ -703,7 +705,8 @@ public final class SwarmApproachGoal extends Goal {
                 BlockPos candidatePosition = BlockPos.containing(
                         frontProbe.x(), candidateY, frontProbe.z());
                 if (SwarmRouteFailureRegistry.shouldAvoid(
-                        level, candidatePosition, gameTick,
+                        level, SwarmAgentProfiles.profile(mob).archetype(),
+                        candidatePosition, gameTick,
                         speciesProfile.repeatedFailureThreshold(),
                         speciesProfile.failureMemoryTicks())) {
                     continue;
@@ -720,6 +723,7 @@ public final class SwarmApproachGoal extends Goal {
             candidatePoints.add(candidate);
             blockedCandidates[i] = isProbeBlocked(level, candidate.x(), candidate.z())
                     || SwarmRouteFailureRegistry.shouldAvoid(level,
+                            SwarmAgentProfiles.profile(mob).archetype(),
                             BlockPos.containing(candidate.x(), mob.getY(), candidate.z()),
                             gameTick, speciesProfile.repeatedFailureThreshold(),
                             speciesProfile.failureMemoryTicks());
@@ -784,7 +788,9 @@ public final class SwarmApproachGoal extends Goal {
                 BlockPos evidencePosition = BlockPos.containing(
                         candidate.x(), mob.getY(), candidate.z());
                 if (!pathReachable) {
-                    SwarmRouteFailureRegistry.reportFailure(level, evidencePosition, gameTick);
+                    SwarmRouteFailureRegistry.reportFailure(level,
+                            SwarmAgentProfiles.profile(mob).archetype(),
+                            evidencePosition, gameTick);
                     unreachableCount++;
                 }
             }
@@ -861,12 +867,14 @@ public final class SwarmApproachGoal extends Goal {
                     verticalSelectedIndex = i;
                     verticalFallbackY = candidate.y();
                     verticalFallbackScore = score;
-                    SwarmRouteFailureRegistry.reportSuccess(level, candidate.position());
+                    SwarmRouteFailureRegistry.reportSuccess(level,
+                            SwarmAgentProfiles.profile(mob).archetype(), candidate.position());
                     break;
                 }
 
                 SwarmRouteFailureRegistry.reportFailure(
-                        level, candidate.position(), gameTick);
+                        level, SwarmAgentProfiles.profile(mob).archetype(),
+                        candidate.position(), gameTick);
                 unreachableCount++;
             }
         }
@@ -1092,6 +1100,7 @@ public final class SwarmApproachGoal extends Goal {
             Vec2 point = candidatePoints.get(i);
             blockedCandidates[i] = isProbeBlocked(level, point.x(), point.z())
                     || SwarmRouteFailureRegistry.shouldAvoid(level,
+                            SwarmAgentProfiles.profile(mob).archetype(),
                             BlockPos.containing(point.x(), mob.getY(), point.z()),
                             gameTick, speciesProfile.repeatedFailureThreshold(),
                             speciesProfile.failureMemoryTicks());
@@ -1145,7 +1154,9 @@ public final class SwarmApproachGoal extends Goal {
                 BlockPos evidencePosition = BlockPos.containing(
                         candidate.x(), mob.getY(), candidate.z());
                 if (!pathReachable) {
-                    SwarmRouteFailureRegistry.reportFailure(level, evidencePosition, gameTick);
+                    SwarmRouteFailureRegistry.reportFailure(level,
+                            SwarmAgentProfiles.profile(mob).archetype(),
+                            evidencePosition, gameTick);
                     unreachableCount++;
                 }
             }

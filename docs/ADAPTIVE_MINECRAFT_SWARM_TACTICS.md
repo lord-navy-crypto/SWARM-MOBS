@@ -120,3 +120,16 @@ optional side-step; the original destination and vanilla navigation remain
 available. A focused server GameTest also verifies that an intermediate wall
 and a missing floor each invalidate an otherwise clear candidate endpoint. This is a conservative local safety filter, not a replacement
 for Minecraft PathNavigation or a full terrain path search.
+
+### Species-isolated route failure memory
+
+Path rejection is evidence about a particular locomotion class, not proof that
+every species cannot traverse that location. Route failures are now shared
+within the same archetype (ASSAULT, RANGED_SUPPORT, FLANKER, BREACHER) instead
+of being pooled across all mobs. A Spider's rejected route therefore cannot
+blacklist a Zombie's candidate, while other Spiders can still learn from that
+failure. Successful accepted movement clears only the matching archetype's
+evidence. Each partition retains the existing short expiry, repeated-failure
+threshold and bounded 2,048-entry memory; the total ceiling is 8,192 entries
+per loaded server level. This changes route-memory scope only, not vanilla
+navigation, attack behavior or path-query budgets.

@@ -1,5 +1,6 @@
 package dev.swarmmobs.algorithm;
 
+import dev.swarmmobs.agent.SwarmAgentArchetype;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import java.util.Map;
@@ -7,27 +8,36 @@ import java.util.WeakHashMap;
 
 /** Logical-server-thread registry; weak level keys cannot retain unloaded worlds. */
 public final class SwarmRouteFailureRegistry {
-    private static final Map<ServerLevel, SwarmRouteFailureMemory> MEMORY = new WeakHashMap<>();
+    private static final Map<ServerLevel, SwarmSpeciesRouteFailureMemory> MEMORY =
+            new WeakHashMap<>();
 
-    public static void reportFailure(ServerLevel level, BlockPos position, long now) {
-        memory(level).reportFailure(position.asLong(), now);
+    public static void reportFailure(ServerLevel level, SwarmAgentArchetype archetype,
+            BlockPos position, long now) {
+        memory(level).reportFailure(archetype, position.asLong(), now);
     }
 
-    public static void reportSuccess(ServerLevel level, BlockPos position) {
-        memory(level).reportSuccess(position.asLong());
+    public static void reportSuccess(ServerLevel level, SwarmAgentArchetype archetype,
+            BlockPos position) {
+        memory(level).reportSuccess(archetype, position.asLong());
     }
 
-    public static boolean shouldAvoid(ServerLevel level, BlockPos position, long now,
-            int threshold, long memoryTicks) {
-        return memory(level).shouldAvoid(position.asLong(), now, threshold, memoryTicks);
+    public static boolean shouldAvoid(ServerLevel level, SwarmAgentArchetype archetype,
+            BlockPos position, long now, int threshold, long memoryTicks) {
+        return memory(level).shouldAvoid(archetype, position.asLong(),
+                now, threshold, memoryTicks);
     }
 
+    /** Total active entries across all four locomotion archetypes. */
     public static int size(ServerLevel level, long now) {
         return memory(level).size(now);
     }
 
-    private static SwarmRouteFailureMemory memory(ServerLevel level) {
-        return MEMORY.computeIfAbsent(level, unused -> new SwarmRouteFailureMemory());
+    public static int size(ServerLevel level, SwarmAgentArchetype archetype, long now) {
+        return memory(level).size(archetype, now);
+    }
+
+    private static SwarmSpeciesRouteFailureMemory memory(ServerLevel level) {
+        return MEMORY.computeIfAbsent(level, unused -> new SwarmSpeciesRouteFailureMemory());
     }
 
     private SwarmRouteFailureRegistry() {}
