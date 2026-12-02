@@ -12,6 +12,7 @@ import dev.swarmmobs.algorithm.SwarmPathBudgetRegistry;
 import dev.swarmmobs.algorithm.SwarmPathProbePolicy;
 import dev.swarmmobs.algorithm.SwarmNavigationCommandPolicy;
 import dev.swarmmobs.algorithm.SwarmNavigationAcceptancePolicy;
+import dev.swarmmobs.algorithm.SwarmNavigationProgressPolicy;
 import dev.swarmmobs.algorithm.SwarmNavigationEpisodePolicy;
 import dev.swarmmobs.algorithm.SwarmOptionalWaypointProgressPolicy;
 import dev.swarmmobs.algorithm.SwarmOptionalGameWaypointCommitmentPolicy;
