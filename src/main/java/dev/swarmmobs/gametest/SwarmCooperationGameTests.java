@@ -355,12 +355,6 @@ public final class SwarmCooperationGameTests {
     }
 
     @PrefixGameTestTemplate(false)
-    @GameTest(batch = "swarm_focused_adaptive_patterns",
-            templateNamespace = SwarmMobs.MOD_ID,
-            template = TEMPLATE,
-            timeoutTicks = 100)
-
-    @PrefixGameTestTemplate(false)
     @GameTest(batch = "swarm_focused_crowd_lane",
             templateNamespace = SwarmMobs.MOD_ID,
             template = TEMPLATE,
@@ -454,6 +448,12 @@ public final class SwarmCooperationGameTests {
             throw exception;
         }
     }
+
+    @PrefixGameTestTemplate(false)
+    @GameTest(batch = "swarm_focused_adaptive_patterns",
+            templateNamespace = SwarmMobs.MOD_ID,
+            template = TEMPLATE,
+            timeoutTicks = 100)
 
     public static void liveTargetMotionChangesSquadGeometryAndReturnsToSurround(
             GameTestHelper helper) {
