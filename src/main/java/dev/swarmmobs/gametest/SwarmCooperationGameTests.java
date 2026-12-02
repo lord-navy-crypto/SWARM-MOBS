@@ -349,7 +349,8 @@ public final class SwarmCooperationGameTests {
             }
 
             Vec3 target = helper.absoluteVec(new Vec3(2.5, 1.5, 0.5));
-            player.setPos(target.x, target.y, target.z);
+            player.setPos(target.x,
+                    helper.getLevel().getMaxBuildHeight() + 256.0, target.z);
             player.setNoGravity(true);
             player.setInvulnerable(true);
 
@@ -771,14 +772,16 @@ public final class SwarmCooperationGameTests {
                     helper.setBlock(new BlockPos(x, 0, z), Blocks.STONE);
                 }
             }
-            // One-block fence walls are pathfinding barriers but keep the
-            // player's upper-body sightline clear, so the target stays in
-            // ENGAGE observation mode while the Zombie remains enclosed.
-            for (int edge = 1; edge <= 3; edge++) {
-                helper.setBlock(new BlockPos(edge, 1, 1), Blocks.OAK_FENCE);
-                helper.setBlock(new BlockPos(edge, 1, 3), Blocks.OAK_FENCE);
-                helper.setBlock(new BlockPos(1, 1, edge), Blocks.OAK_FENCE);
-                helper.setBlock(new BlockPos(3, 1, edge), Blocks.OAK_FENCE);
+            // A sealed stone enclosure blocks native ground navigation.
+            // The target is elevated above the world so the sightline clears
+            // the walls and the encounter remains in direct-observation mode.
+            for (int y = 1; y <= 3; y++) {
+                for (int edge = 1; edge <= 3; edge++) {
+                    helper.setBlock(new BlockPos(edge, y, 1), Blocks.STONE);
+                    helper.setBlock(new BlockPos(edge, y, 3), Blocks.STONE);
+                    helper.setBlock(new BlockPos(1, y, edge), Blocks.STONE);
+                    helper.setBlock(new BlockPos(3, y, edge), Blocks.STONE);
+                }
             }
 
             Vec3 target = helper.absoluteVec(new Vec3(14.5, 1.5, 2.5));
