@@ -262,12 +262,8 @@ public final class SwarmCooperationGameTests {
             // Keep every entity and support block inside the declared 5x4x5
             // GameTest template. Two vertical layers provide twenty distinct
             // spawn positions without relying on neighboring chunks.
-            // Give the short side-lane probes a broad, flat support apron. The
-            // tactical candidates can extend beyond the five-block spawn row;
-            // the test must validate the AI rather than accidentally reject
-            // every lane at the edge of its floor fixture.
-            for (int x = -8; x <= 12; x++) {
-                for (int z = -8; z <= 12; z++) {
+            for (int x = 0; x <= 4; x++) {
+                for (int z = 0; z <= 4; z++) {
                     helper.setBlock(new BlockPos(x, 0, z), Blocks.STONE);
                 }
             }
@@ -430,8 +426,10 @@ public final class SwarmCooperationGameTests {
             SwarmConfig.PLAN_INTERVAL_TICKS.set(1);
             SwarmConfig.TACTICAL_PATTERN_HYSTERESIS_TICKS.set(0);
 
-            for (int x = 0; x <= 4; x++) {
-                for (int z = 0; z <= 4; z++) {
+            // Give short side-lane probes a broad, flat support apron.
+            // Candidate offsets must not fall outside the tiny spawn footprint.
+            for (int x = -8; x <= 12; x++) {
+                for (int z = -8; z <= 12; z++) {
                     helper.setBlock(new BlockPos(x, 0, z), Blocks.STONE);
                 }
             }
