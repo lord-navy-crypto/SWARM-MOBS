@@ -66,7 +66,8 @@ public final class HerdAlertMemory {
 
     public static String report(ServerLevel level) {
         HerdAlertSignals signals = LEVELS.get(level);
-        return "Herd alerts: active signal records=" + (signals == null ? 0 : signals.size()) + ".";
+        return "Herd alerts: active signal records="
+                + (signals == null ? 0 : signals.size(level.getGameTime())) + ".";
     }
 
     private HerdAlertMemory() {}

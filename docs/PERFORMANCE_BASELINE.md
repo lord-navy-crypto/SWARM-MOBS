@@ -347,3 +347,5 @@ references. The performance herd command also reports current queue length.
 This fairness mechanism is limited to optional social-recovery scans; it does
 not schedule vanilla AI or PathNavigation. Unit tests cover stable-order
 starvation, FIFO service, cancellation, expiry, clock reset and memory bounds.
+
+The `/swarmmobs performance herd` report includes the current number of unexpired herd-alert signals alongside the social-recovery query budget and FIFO waiters. The signal count is cleaned on report; it is not a CPU-time measurement.

@@ -24,6 +24,7 @@ import dev.swarmmobs.algorithm.TargetObservation;
 import dev.swarmmobs.debug.SwarmDebugState;
 import dev.swarmmobs.debug.ServerTickSampler;
 import dev.swarmmobs.herd.HerdSocialMemory;
+import dev.swarmmobs.herd.HerdAlertMemory;
 import dev.swarmmobs.network.SwarmControlNetwork;
 import dev.swarmmobs.experiment.SwarmExperimentManager;
 import dev.swarmmobs.experiment.SwarmExperimentMetrics;
@@ -259,7 +260,7 @@ public final class SwarmCommands {
             ServerTickSampler.stop(server);
         }
         String report = "herd".equals(action)
-                ? HerdSocialMemory.report(source.getLevel())
+                ? HerdSocialMemory.report(source.getLevel()) + " " + HerdAlertMemory.report(source.getLevel())
                 : ServerTickSampler.report(server);
         source.sendSuccess(() -> Component.literal(report), false);
         return 1;

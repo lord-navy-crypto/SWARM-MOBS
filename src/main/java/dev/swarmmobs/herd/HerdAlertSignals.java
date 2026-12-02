@@ -30,7 +30,12 @@ public final class HerdAlertSignals {
         return true;
     }
 
-    public int size() {
+    public int size(long now) {
+        if (now < 0) return 0;
+        Iterator<Map.Entry<UUID, Long>> it = expiresAt.entrySet().iterator();
+        while (it.hasNext()) {
+            if (it.next().getValue() <= now) it.remove();
+        }
         return expiresAt.size();
     }
 }
