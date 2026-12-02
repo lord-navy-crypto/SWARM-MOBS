@@ -230,6 +230,11 @@ public final class SwarmMobEvents {
                 movementNeighbors,
                 peer -> peer.getData(SwarmAttachments.AGENT_STATE.get()).targetId()
         );
+        // One immutable same-target position snapshot is reused by all
+        // geometry policies below; do not rebuild the same Vec2 list per policy.
+        List<Vec2> tacticalPeerPositions = tacticalNeighbors.stream()
+                .map(peer -> new Vec2(peer.getX(), peer.getZ()))
+                .toList();
         // Reuse the already acquired same-target neighbors. This is the
         // actual CURRENT Skeleton -> player game shot corridor, separate
         // from the two proposed support positions checked below.
@@ -722,9 +727,7 @@ public final class SwarmMobEvents {
             // hidden live player location or invented turn-based "round".
             var tacticalFrame = SwarmAdaptiveTacticsPolicy.choose(
                     observation, gameTick, confidence,
-                    tacticalNeighbors.stream()
-                            .map(peer -> new Vec2(peer.getX(),peer.getZ()))
-                            .toList(),
+                    tacticalPeerPositions,
                     SwarmConfig.DIVISION_OF_LABOR_ENABLED.get()
             );
             var stabilizedFrame = SwarmTacticalHysteresisPolicy.update(
@@ -778,9 +781,7 @@ public final class SwarmMobEvents {
                 Vec2 selfPoint = new Vec2(mob.getX(), mob.getZ());
                 Vec2 targetPoint = new Vec2(selection.player().getX(),
                         selection.player().getZ());
-                List<Vec2> alliedPositionsForEntry = tacticalNeighbors.stream()
-                        .map(peer -> new Vec2(peer.getX(), peer.getZ()))
-                        .toList();
+                List<Vec2> alliedPositionsForEntry = tacticalPeerPositions;
                 Vec2 staging = SwarmCreeperTacticsPolicy.stagingWaypoint(
                         selfPoint, targetPoint, tacticalFrame.forward(),
                         alliedPositionsForEntry, assignedSlot);
@@ -802,12 +803,11 @@ public final class SwarmMobEvents {
             // Crowded assault agents choose a less occupied local game lane
             // instead of all trying to occupy the same waypoint. No extra
             // scans: reuse the same-target peer positions already collected.
-            var crowdChoice = SwarmPackDecongestionPolicy.choose(
-                    new Vec2(mob.getX(), mob.getZ()),
-                    plannedDestination, tacticalFrame.forward(),
-                    tacticalNeighbors.stream()
-                            .map(peer -> new Vec2(peer.getX(), peer.getZ()))
-                            .toList(),
+            Vec2 crowdSelf = new Vec2(mob.getX(), mob.getZ());
+            var crowdChoice = SwarmPackDecongestionPolicy.chooseForApproach(
+                    crowdSelf,
+                    plannedDestination,
+                    tacticalPeerPositions,
                     tacticalRole, profile.archetype(), assignedSlot,
                     state.crowdLaneSide(),
                     state.engagementMode() == SwarmEngagementPolicy.Mode.COMBAT
@@ -815,10 +815,10 @@ public final class SwarmMobEvents {
             if (crowdChoice.active()) {
                 // Cheap block-shape probes only in already-loaded chunks.
                 // Do not force chunks or spend an extra pathfinding query.
-                Vec2 right = SwarmPackDecongestionPolicy.waypoint(
-                        plannedDestination, tacticalFrame.forward(), 1);
-                Vec2 left = SwarmPackDecongestionPolicy.waypoint(
-                        plannedDestination, tacticalFrame.forward(), -1);
+                Vec2 right = SwarmPackDecongestionPolicy.waypointAlongApproach(
+                        plannedDestination, crowdSelf, 1);
+                Vec2 left = SwarmPackDecongestionPolicy.waypointAlongApproach(
+                        plannedDestination, crowdSelf, -1);
                 boolean rightUsable = SwarmCrowdWaypointWorldPolicy.locallyTraversable(level, mob.getY(), right);
                 boolean leftUsable = SwarmCrowdWaypointWorldPolicy.locallyTraversable(level, mob.getY(), left);
                 var feasible = SwarmPackDecongestionPolicy.chooseFeasible(

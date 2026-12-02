@@ -84,6 +84,56 @@ class SwarmPackDecongestionPolicyTest {
                 null,true,true).active());
     }
 
+    @Test void crowdedSpiderFlankersCanUseAnApproachRelativeSideLane() {
+        var peers = List.of(
+                new Vec2(1, 1), new Vec2(-1, 1),
+                new Vec2(0, 1.5), new Vec2(1.5, 0.5));
+        var choice = SwarmPackDecongestionPolicy.chooseForApproach(
+                SELF, BASE, peers, SwarmRole.FLANK_LEFT,
+                SwarmAgentArchetype.FLANKER, 0, 0, true);
+
+        assertTrue(choice.active());
+        assertEquals(1, choice.side());
+        assertEquals(new Vec2(2.5, 5),
+                SwarmPackDecongestionPolicy.waypointAlongApproach(
+                        BASE, SELF, choice.side()));
+    }
+
+    @Test void approachLaneIsPerpendicularToTheActualRouteNotTargetFacing() {
+        Vec2 self = new Vec2(0, 0);
+        Vec2 eastboundDestination = new Vec2(5, 0);
+
+        assertEquals(new Vec2(5, -2.5),
+                SwarmPackDecongestionPolicy.waypointAlongApproach(
+                        eastboundDestination, self, 1));
+        assertEquals(new Vec2(5, 2.5),
+                SwarmPackDecongestionPolicy.waypointAlongApproach(
+                        eastboundDestination, self, -1));
+    }
+
+    @Test void rangedSupportAndBreacherKeepTheirDedicatedMovementPolicies() {
+        var peers = List.of(
+                new Vec2(1, 1), new Vec2(-1, 1),
+                new Vec2(0, 1.5), new Vec2(1.5, 0.5));
+        var ranged = SwarmPackDecongestionPolicy.chooseForApproach(
+                SELF, BASE, peers, SwarmRole.RANGED_SUPPORT,
+                SwarmAgentArchetype.RANGED_SUPPORT, 0, 0, true);
+        var breacher = SwarmPackDecongestionPolicy.chooseForApproach(
+                SELF, BASE, peers, SwarmRole.CHASER,
+                SwarmAgentArchetype.BREACHER, 0, 0, true);
+
+        assertFalse(ranged.active());
+        assertFalse(breacher.active());
+    }
+
+    @Test void approachLaneOptimizationSkipsSparseGroups() {
+        var peers = List.of(new Vec2(1, 1), new Vec2(-1, 1));
+        var choice = SwarmPackDecongestionPolicy.chooseForApproach(
+                SELF, BASE, peers, SwarmRole.FLANK_RIGHT,
+                SwarmAgentArchetype.FLANKER, 1, 0, true);
+        assertFalse(choice.active());
+    }
+
     @Test void falseOrInvalidInputsDoNotCreateWaypoint() {
         var peers = List.of(new Vec2(1,1),new Vec2(-1,1),new Vec2(0,1.5));
         assertFalse(SwarmPackDecongestionPolicy.choose(

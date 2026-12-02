@@ -42,3 +42,12 @@ Variants are assigned from the persistent entity UUID, so they do not reshuffle 
 ## Research grounding
 
 The design draws on heterogeneous multi-robot task allocation, decentralized coordination under communication constraints, task-and-motion planning, and proactive capability-based collaboration. It deliberately uses deterministic, bounded components rather than launching one large language model per Minecraft entity.
+
+
+## Role-aware route diversity
+
+- The base planner assigns target-relative game roles (front, left, right, rear, ranged support); these roles remain distinct from vanilla attack behavior.
+- In dense, directly observed same-target encounters, Assault and Spider flank roles may select a short side lane relative to their own planned approach vector. This avoids sending every role through the same crowded corridor.
+- The lane choice uses only the existing local same-target peer snapshot, a stable slot tie-break, and the existing side-memory hysteresis.
+- Loaded-block checks validate the two candidate waypoints. Native Minecraft navigation still decides whether the route is actually traversable; no additional path-evidence query is introduced.
+- Ranged-support and Creeper breacher movement remain on their dedicated policies so lane diversion cannot disrupt support spacing or staged movement.

@@ -30,3 +30,12 @@
 5. Use a short Java Flight Recorder capture for CPU samples, thread load, allocation pressure, and GC pauses. Do not infer performance from compile time alone.
 
 No CPU/TPS percentage improvement is claimed until an equivalent in-game profile has been captured and compared.
+
+
+## Coordinated lane selection cost
+
+- Build the same-target peer-position snapshot once per staggered planner sample and reuse it for adaptive formation, Creeper staging, and lane-diversity scoring.
+- Dense-group lane selection is limited to direct, high-confidence combat samples with at least three nearby same-target peers.
+- Candidate occupancy uses squared-distance comparisons; it does not allocate intermediate vectors or perform a square root per peer.
+- At most two already-loaded block locations are checked for the side-lane proposal. This does not add a Minecraft PathNavigation query or change the shared 96-query/tick evidence budget.
+- Keep Ranged Support and Creeper Breacher out of this optional diversion path; their existing firing/staging constraints remain authoritative.

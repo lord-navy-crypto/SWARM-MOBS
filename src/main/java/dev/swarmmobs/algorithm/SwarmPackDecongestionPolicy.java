@@ -32,7 +32,8 @@ public final class SwarmPackDecongestionPolicy {
         }
         int nearby = 0;
         for (Vec2 peer : sameTargetPeers) {
-            if (finite(peer) && self.subtract(peer).length() < NEAR_PEER_BLOCKS) {
+            if (finite(peer)
+                    && distanceSquared(self, peer) < NEAR_PEER_BLOCKS * NEAR_PEER_BLOCKS) {
                 nearby++;
             }
         }
@@ -47,12 +48,7 @@ public final class SwarmPackDecongestionPolicy {
 
         // Stable preference requires a measurable difference of at least two
         // other mobs before an already selected lane may switch.
-        int side;
-        if (previousSide > 0 && rightCount <= leftCount + 1) side = 1;
-        else if (previousSide < 0 && leftCount <= rightCount + 1) side = -1;
-        else if (rightCount < leftCount) side = 1;
-        else if (leftCount < rightCount) side = -1;
-        else side = Math.floorMod(stableSlot, 2) == 0 ? 1 : -1;
+        int side = chooseSide(rightCount, leftCount, stableSlot, previousSide);
         return new Choice(side, true, leftCount, rightCount);
     }
 
@@ -86,13 +82,95 @@ public final class SwarmPackDecongestionPolicy {
         return base.add(right.scale((side > 0 ? 1.0 : -1.0) * DIVERSION_BLOCKS));
     }
 
+    /**
+     * Dense same-target groups can spread their existing role-specific routes
+     * across a less occupied side lane. The lane axis follows this agent's
+     * actual approach vector, not the target's facing direction, so left/right
+     * roles do not all receive the same world-space offset.
+     *
+     * This is a local waypoint preference only: callers still check loaded
+     * terrain and Minecraft PathNavigation remains authoritative.
+     */
+    public static Choice chooseForApproach(
+            Vec2 self,
+            Vec2 baseDestination,
+            List<Vec2> sameTargetPeers,
+            SwarmRole role,
+            SwarmAgentArchetype archetype,
+            int stableSlot,
+            int previousSide,
+            boolean eligible
+    ) {
+        Choice no = new Choice(0, false, 0, 0);
+        boolean assault = archetype == SwarmAgentArchetype.ASSAULT;
+        boolean spiderFlanker = archetype == SwarmAgentArchetype.FLANKER
+                && (role == SwarmRole.FLANK_LEFT || role == SwarmRole.FLANK_RIGHT);
+        if (!eligible || (!assault && !spiderFlanker)
+                || role == null || role == SwarmRole.RANGED_SUPPORT
+                || !finite(self) || !finite(baseDestination)
+                || sameTargetPeers == null || sameTargetPeers.size() < 3) {
+            return no;
+        }
+
+        Vec2 approach = baseDestination.subtract(self);
+        double lengthSquared = approach.x() * approach.x() + approach.z() * approach.z();
+        if (!Double.isFinite(lengthSquared) || lengthSquared < 1.0e-4) return no;
+        double inverseLength = 1.0 / Math.sqrt(lengthSquared);
+        Vec2 right = new Vec2(approach.z() * inverseLength,
+                -approach.x() * inverseLength);
+
+        double nearRadiusSquared = NEAR_PEER_BLOCKS * NEAR_PEER_BLOCKS;
+        int nearby = 0;
+        for (Vec2 peer : sameTargetPeers) {
+            if (finite(peer) && distanceSquared(self, peer) < nearRadiusSquared) {
+                nearby++;
+            }
+        }
+        // Restrict the extra lane probes to genuinely dense local encounters.
+        if (nearby < 3) return no;
+
+        Vec2 rightCandidate = baseDestination.add(right.scale(DIVERSION_BLOCKS));
+        Vec2 leftCandidate = baseDestination.add(right.scale(-DIVERSION_BLOCKS));
+        int rightCount = countNear(rightCandidate, sameTargetPeers);
+        int leftCount = countNear(leftCandidate, sameTargetPeers);
+        int side = chooseSide(rightCount, leftCount, stableSlot, previousSide);
+        return new Choice(side, true, leftCount, rightCount);
+    }
+
+    /** Side-step perpendicular to this mob's actual approach corridor. */
+    public static Vec2 waypointAlongApproach(Vec2 base, Vec2 self, int side) {
+        if (!finite(base) || !finite(self) || side == 0) return base;
+        Vec2 approach = base.subtract(self);
+        double lengthSquared = approach.x() * approach.x() + approach.z() * approach.z();
+        if (!Double.isFinite(lengthSquared) || lengthSquared < 1.0e-4) return base;
+        double inverseLength = 1.0 / Math.sqrt(lengthSquared);
+        Vec2 right = new Vec2(approach.z() * inverseLength,
+                -approach.x() * inverseLength);
+        return base.add(right.scale((side > 0 ? 1.0 : -1.0) * DIVERSION_BLOCKS));
+    }
+
+    private static int chooseSide(int rightCount, int leftCount,
+            int stableSlot, int previousSide) {
+        if (previousSide > 0 && rightCount <= leftCount + 1) return 1;
+        if (previousSide < 0 && leftCount <= rightCount + 1) return -1;
+        if (rightCount < leftCount) return 1;
+        if (leftCount < rightCount) return -1;
+        return Math.floorMod(stableSlot, 2) == 0 ? 1 : -1;
+    }
+
     private static int countNear(Vec2 waypoint, List<Vec2> peers) {
         int count = 0;
+        double radiusSquared = LANE_CLEARANCE_BLOCKS * LANE_CLEARANCE_BLOCKS;
         for (Vec2 peer : peers) {
-            if (finite(peer) && peer.subtract(waypoint).length()
-                    < LANE_CLEARANCE_BLOCKS) count++;
+            if (finite(peer) && distanceSquared(peer, waypoint) < radiusSquared) count++;
         }
         return count;
+    }
+
+    private static double distanceSquared(Vec2 first, Vec2 second) {
+        double dx = first.x() - second.x();
+        double dz = first.z() - second.z();
+        return dx * dx + dz * dz;
     }
 
     private static boolean finite(Vec2 v) {
