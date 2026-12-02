@@ -191,3 +191,7 @@ The live 20/50/100 fixtures now run 200 ticks rather than 80, print the tick-sam
 ### Failed Zombie flank recovery
 
 A Zombie/Assault agent that receives repeated real Minecraft PLAN navigation failures while assigned to a flank now attempts one alternate flank. A healthy same-target Spider or Zombie already on that side wins; competing failed flankers use UUID order so only one takes the vacant lane. If the alternate route also fails, or another agent owns the side, the failed Zombie falls back to rear pressure. A short recovery-role lease prevents immediate oscillation after the first accepted command. Engineering/material workers are excluded, and ordinary vanilla melee/targeting remains unchanged.
+
+### Runtime verification of failed Zombie flank reassignment
+
+The focused NeoForge GameTest suite now seeds two distinct navigation rejection observations on a real Zombie's left-flank assignment, then verifies that the live server planner switches it to the open right flank and retains that recovery role lease. The 20/50/100 scale fixture also reports formation-slot and specialization switches alongside tactical role changes, allowing role churn to be attributed to the underlying assignment layer rather than guessed from aggregate counts.

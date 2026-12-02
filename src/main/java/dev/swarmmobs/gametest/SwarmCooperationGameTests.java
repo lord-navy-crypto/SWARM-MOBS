@@ -714,4 +714,80 @@ public final class SwarmCooperationGameTests {
         });
     }
 
+
+    @PrefixGameTestTemplate(false)
+    @GameTest(batch = "swarm_focused_tactical_squad",
+            templateNamespace = SwarmMobs.MOD_ID,
+            template = TEMPLATE,
+            timeoutTicks = 50)
+    public static void failedZombieFlankReassignsToUncoveredSide(GameTestHelper helper) {
+        SwarmRuntimeGameTests.TestPlayerHandle handle =
+                SwarmRuntimeGameTests.createTickingTestPlayer(helper, GameType.SURVIVAL);
+        var player = handle.player();
+        boolean previousEnabled = SwarmConfig.ENABLED.get();
+        boolean previousDivision = SwarmConfig.DIVISION_OF_LABOR_ENABLED.get();
+        int previousPlanInterval = SwarmConfig.PLAN_INTERVAL_TICKS.get();
+        int previousRoleHold = SwarmConfig.ROLE_HYSTERESIS_TICKS.get();
+        Runnable restore = () -> {
+            SwarmConfig.ENABLED.set(previousEnabled);
+            SwarmConfig.DIVISION_OF_LABOR_ENABLED.set(previousDivision);
+            SwarmConfig.PLAN_INTERVAL_TICKS.set(previousPlanInterval);
+            SwarmConfig.ROLE_HYSTERESIS_TICKS.set(previousRoleHold);
+            handle.close();
+        };
+
+        try {
+            SwarmConfig.ENABLED.set(true);
+            SwarmConfig.DIVISION_OF_LABOR_ENABLED.set(true);
+            SwarmConfig.PLAN_INTERVAL_TICKS.set(1);
+            SwarmConfig.ROLE_HYSTERESIS_TICKS.set(0);
+
+            for (int x = 0; x <= 4; x++) {
+                for (int z = 0; z <= 4; z++) {
+                    helper.setBlock(new BlockPos(x, 0, z), Blocks.STONE);
+                }
+            }
+
+            Vec3 target = helper.absoluteVec(new Vec3(2.5, 1.5, 0.5));
+            player.setPos(target.x, target.y, target.z);
+            player.setNoGravity(true);
+            player.setInvulnerable(true);
+
+            Zombie zombie = helper.spawn(EntityType.ZOMBIE, new BlockPos(2, 1, 3));
+            zombie.setNoGravity(true);
+            zombie.setInvulnerable(true);
+            zombie.setTarget(player);
+
+            SwarmAgentState state = zombie.getData(SwarmAttachments.AGENT_STATE.get());
+            state.bindTacticalTarget(player.getUUID());
+            long now = helper.getLevel().getGameTime();
+            state.stabilizeRole(SwarmRole.FLANK_LEFT, now, 0);
+            long secondFailureTick = Math.max(1L, now);
+            state.recordNavigationPathFailure(secondFailureTick - 1,
+                    SwarmRole.FLANK_LEFT);
+            state.recordNavigationPathFailure(secondFailureTick,
+                    SwarmRole.FLANK_LEFT);
+
+            helper.runAfterDelay(6, () -> {
+                try {
+                    if (state.role() != SwarmRole.FLANK_RIGHT) {
+                        helper.fail("Failed Zombie flank was not reassigned to the open right side: "
+                                + state.role());
+                        return;
+                    }
+                    if (state.activeAssaultRecoveryRole(helper.getLevel().getGameTime())
+                            != SwarmRole.FLANK_RIGHT) {
+                        helper.fail("Zombie recovery role lease was not retained after reassignment");
+                        return;
+                    }
+                    helper.succeed();
+                } finally {
+                    restore.run();
+                }
+            });
+        } catch (RuntimeException | Error exception) {
+            restore.run();
+            throw exception;
+        }
+    }
 }
