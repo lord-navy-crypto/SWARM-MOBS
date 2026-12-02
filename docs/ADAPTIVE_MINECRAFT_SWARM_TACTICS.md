@@ -106,3 +106,16 @@ not stack its strength. A valid revisit refreshes one normalized signal, which
 then decays with the existing 360-tick half-life. This prevents stationary
 agents or overlapping sampling schedules from making one waypoint appear
 artificially more explored than it is.
+
+### Terrain-verified short lateral corridors
+
+A passable endpoint is not enough to justify a tactical side-step: a wall,
+water strip or missing floor can lie between the existing waypoint and the
+candidate. Crowd decongestion, cross-species lane spacing, Zombie bow-lane
+yield and Skeleton short sidesteps now sample the short lateral segment
+before adopting it. The probe is capped at 4 blocks, uses at most 7 sample
+points at 0.75-block spacing, and checks only already-loaded blocks at the
+mob's current feet height. A failed or over-budget probe rejects only the
+optional side-step; the original destination and vanilla navigation remain
+available. This is a conservative local safety filter, not a replacement
+for Minecraft PathNavigation or a full terrain path search.

@@ -819,8 +819,10 @@ public final class SwarmMobEvents {
                         plannedDestination, crowdSelf, 1);
                 Vec2 left = SwarmPackDecongestionPolicy.waypointAlongApproach(
                         plannedDestination, crowdSelf, -1);
-                boolean rightUsable = SwarmCrowdWaypointWorldPolicy.locallyTraversable(level, mob.getY(), right);
-                boolean leftUsable = SwarmCrowdWaypointWorldPolicy.locallyTraversable(level, mob.getY(), left);
+                boolean rightUsable = SwarmCrowdWaypointWorldPolicy.locallyTraversableCorridor(
+                        level, mob.getY(), plannedDestination, right);
+                boolean leftUsable = SwarmCrowdWaypointWorldPolicy.locallyTraversableCorridor(
+                        level, mob.getY(), plannedDestination, left);
                 var feasible = SwarmPackDecongestionPolicy.chooseFeasible(
                         crowdChoice, rightUsable, leftUsable);
                 boolean priorLaneBlocked = (state.crowdLaneSide() > 0 && !rightUsable)
@@ -868,13 +870,13 @@ public final class SwarmMobEvents {
                             selfPoint, plannedDestination, shooterPoint,
                             playerPoint, true, confidence);
                     if (!yieldOptions.applicable()) continue;
-                    boolean leftFeasible = SwarmCrowdWaypointWorldPolicy.locallyTraversable(
-                            level, mob.getY(), yieldOptions.left())
+                    boolean leftFeasible = SwarmCrowdWaypointWorldPolicy.locallyTraversableCorridor(
+                            level, mob.getY(), plannedDestination, yieldOptions.left())
                             && shootingPeers.stream().allMatch(shooter ->
                                 SwarmFriendlyFireLanePolicy.isClear(shooter,
                                         playerPoint, List.of(yieldOptions.left())));
-                    boolean rightFeasible = SwarmCrowdWaypointWorldPolicy.locallyTraversable(
-                            level, mob.getY(), yieldOptions.right())
+                    boolean rightFeasible = SwarmCrowdWaypointWorldPolicy.locallyTraversableCorridor(
+                            level, mob.getY(), plannedDestination, yieldOptions.right())
                             && shootingPeers.stream().allMatch(shooter ->
                                 SwarmFriendlyFireLanePolicy.isClear(shooter,
                                         playerPoint, List.of(yieldOptions.right())));
@@ -990,8 +992,8 @@ public final class SwarmMobEvents {
                 boolean possible = attemptAllowed && spacing.active()
                         && state.canUseRangedWaypoint(
                                 spacing.candidate().x(), spacing.candidate().z(), gameTick)
-                        && SwarmCrowdWaypointWorldPolicy.locallyTraversable(
-                                level, mob.getY(), spacing.candidate())
+                        && SwarmCrowdWaypointWorldPolicy.locallyTraversableCorridor(
+                                level, mob.getY(), shooterPoint, spacing.candidate())
                         && SwarmFriendlyFireLanePolicy.isClear(
                                 spacing.candidate(), sightedPoint, frontPlayers)
                         && hasClearSupportShot(level, mob,
@@ -1015,8 +1017,8 @@ public final class SwarmMobEvents {
                     boolean leftPossible = pair.valid()
                             && state.canUseRangedWaypoint(
                                     pair.left().x(), pair.left().z(), gameTick)
-                            && SwarmCrowdWaypointWorldPolicy.locallyTraversable(
-                                    level, mob.getY(), pair.left())
+                            && SwarmCrowdWaypointWorldPolicy.locallyTraversableCorridor(
+                            level, mob.getY(), shooterPoint, pair.left())
                             && SwarmFriendlyFireLanePolicy.isClear(
                                     pair.left(), sightedPoint, frontPlayers)
                             && hasClearSupportShot(level,mob,
@@ -1024,8 +1026,8 @@ public final class SwarmMobEvents {
                     boolean rightPossible = pair.valid()
                             && state.canUseRangedWaypoint(
                                     pair.right().x(), pair.right().z(), gameTick)
-                            && SwarmCrowdWaypointWorldPolicy.locallyTraversable(
-                                    level, mob.getY(), pair.right())
+                            && SwarmCrowdWaypointWorldPolicy.locallyTraversableCorridor(
+                            level, mob.getY(), shooterPoint, pair.right())
                             && SwarmFriendlyFireLanePolicy.isClear(
                                     pair.right(), sightedPoint, frontPlayers)
                             && hasClearSupportShot(level,mob,
@@ -1103,10 +1105,10 @@ public final class SwarmMobEvents {
                         tacticalFrame.forward(), nearbyTraffic,
                         confidence, true, true);
                 if (possibilities.eligible()) {
-                    boolean leftSafe = SwarmCrowdWaypointWorldPolicy.locallyTraversable(
-                            level, mob.getY(), possibilities.left());
-                    boolean rightSafe = SwarmCrowdWaypointWorldPolicy.locallyTraversable(
-                            level, mob.getY(), possibilities.right());
+                    boolean leftSafe = SwarmCrowdWaypointWorldPolicy.locallyTraversableCorridor(
+                                level, mob.getY(), plannedDestination, possibilities.left());
+                    boolean rightSafe = SwarmCrowdWaypointWorldPolicy.locallyTraversableCorridor(
+                                level, mob.getY(), plannedDestination, possibilities.right()));
                     if (mob instanceof Skeleton) {
                         List<Vec2> nearFront = tacticalNeighbors.stream()
                                 .filter(peer -> peer instanceof Zombie

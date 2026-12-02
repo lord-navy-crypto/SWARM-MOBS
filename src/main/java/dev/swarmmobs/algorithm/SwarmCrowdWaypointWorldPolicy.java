@@ -30,5 +30,23 @@ public final class SwarmCrowdWaypointWorldPolicy {
                 && level.getBlockState(ground).isFaceSturdy(level, ground, Direction.UP);
     }
 
+    /**
+     * Conservatively checks a short, same-level lateral corridor. The start
+     * waypoint is excluded because it may be the existing plan; every point
+     * after it, including the candidate endpoint, must have headroom and
+     * footing in already loaded chunks. No createPath or chunk loading occurs.
+     */
+    public static boolean locallyTraversableCorridor(
+            ServerLevel level, double feetY, Vec2 start, Vec2 end) {
+        if (level == null || !Double.isFinite(feetY)) return false;
+        int intervals = SwarmTerrainCorridorPolicy.intervalCount(start, end);
+        if (intervals < 1) return false;
+        for (int i = 1; i <= intervals; i++) {
+            Vec2 sample = SwarmTerrainCorridorPolicy.sample(start, end, intervals, i);
+            if (!locallyTraversable(level, feetY, sample)) return false;
+        }
+        return true;
+    }
+
     private SwarmCrowdWaypointWorldPolicy() {}
 }
