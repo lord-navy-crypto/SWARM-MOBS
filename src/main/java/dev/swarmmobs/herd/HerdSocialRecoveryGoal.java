@@ -38,8 +38,11 @@ public final class HerdSocialRecoveryGoal extends Goal {
 
     @Override
     public boolean canUse() {
-        if (!enabled() || !(animal.level() instanceof ServerLevel level)
-                || !HerdEvents.availableForSocial(animal) || level.players().isEmpty()) return false;
+        if (!(animal.level() instanceof ServerLevel level)) return false;
+        if (!enabled() || !HerdEvents.availableForSocial(animal) || level.players().isEmpty()) {
+            HerdSocialMemory.cancelQuery(level, animal.getUUID());
+            return false;
+        }
         long now = level.getGameTime();
         if (nextSample < 0L) nextSample = HerdSocialRecoveryPolicy.later(now,
                 Math.floorMod(animal.getId(), (int) HerdSocialRecoveryPolicy.SAMPLE_TICKS));
@@ -49,7 +52,7 @@ public final class HerdSocialRecoveryGoal extends Goal {
         recentVisits.values().removeIf(tick -> now < tick
                 || now - tick >= HerdSocialRecoveryPolicy.MEMORY_TICKS);
         HerdSocialMemory.QueryPermit permit =
-                HerdSocialMemory.requestQuery(level, animal.getType(), now);
+                HerdSocialMemory.requestQuery(level, animal.getType(), now, animal.getUUID());
         if (permit == HerdSocialMemory.QueryPermit.NO_EVENT) return false;
         if (permit == HerdSocialMemory.QueryPermit.DEFERRED) {
             // Retry next tick so a deterministic sampling cohort cannot starve.

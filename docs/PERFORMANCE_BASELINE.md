@@ -330,3 +330,17 @@ explicit local social-recovery queries; it does not throttle vanilla sensing,
 PanicGoal, PathNavigation, or other entity queries. It is a bounded work
 budget, not a measured MSPT improvement. Unit tests cover cap, tick rollover
 and backwards-clock reset.
+
+## FIFO fairness for the social-recovery query budget
+
+A per-tick cap alone can starve entities when the entity tick order is stable.
+The social-recovery budget now maintains a bounded FIFO waiter set (maximum
+4,096 UUIDs, 200-tick inactivity expiry). Once any waiter exists, newly
+arriving requesters join behind it; a granted requester is removed, and
+ineligible/no-event requesters cancel their reservation. This preserves the
+per-dimension cap of eight scans per tick while rotating opportunities across
+ticks. The waiter set stores UUIDs and last-seen ticks only, never entity
+references. The performance herd command also reports current queue length.
+This fairness mechanism is limited to optional social-recovery scans; it does
+not schedule vanilla AI or PathNavigation. Unit tests cover stable-order
+starvation, FIFO service, cancellation, expiry, clock reset and memory bounds.

@@ -45,18 +45,27 @@ public final class HerdSocialMemory {
 
     enum QueryPermit { NO_EVENT, GRANTED, DEFERRED }
 
-    static QueryPermit requestQuery(ServerLevel level, EntityType<?> type, long now) {
+    static QueryPermit requestQuery(ServerLevel level, EntityType<?> type,
+            long now, java.util.UUID requester) {
         State s = LEVELS.get(level);
         if (s == null || !s.incidents.hasRecoverable(type, now)) {
-            if (s != null) s.noEventSkips++;
+            if (s != null) {
+                s.noEventSkips++;
+                s.budget.cancel(requester);
+            }
             return QueryPermit.NO_EVENT;
         }
-        if (!s.budget.tryAcquire(now)) {
+        if (!s.budget.tryAcquire(now, requester)) {
             s.budgetDeferred++;
             return QueryPermit.DEFERRED;
         }
         s.scans++;
         return QueryPermit.GRANTED;
+    }
+
+    static void cancelQuery(ServerLevel level, java.util.UUID requester) {
+        State s = LEVELS.get(level);
+        if (s != null) s.budget.cancel(requester);
     }
 
     public static String report(ServerLevel level) {
@@ -68,6 +77,7 @@ public final class HerdSocialMemory {
                 + ", budget-deferred=" + s.budgetDeferred
                 + ", current-tick budget=" + s.budget.used(level.getGameTime())
                 + "/" + HerdQueryBudget.DEFAULT_MAX_PER_TICK
+                + ", waiting=" + s.budget.waiting(level.getGameTime())
                 + ". Cumulative counts, not CPU time.";
     }
 
