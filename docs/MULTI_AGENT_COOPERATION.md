@@ -50,6 +50,7 @@ The design draws on heterogeneous multi-robot task allocation, decentralized coo
 - In dense, directly observed same-target encounters, Assault and Spider flank roles may select a short side lane relative to their own planned approach vector. This avoids sending every role through the same crowded corridor.
 - The lane choice uses only the existing local same-target peer snapshot, a stable slot tie-break, and the existing side-memory hysteresis.
 - Loaded-block checks validate the two candidate waypoints. Native Minecraft navigation still decides whether the route is actually traversable; no additional path-evidence query is introduced.
+- The applied crowd waypoint uses the same agent-to-destination approach axis as those checks, so the final movement target is the candidate that was actually validated.
 - Ranged-support and Creeper breacher movement remain on their dedicated policies so lane diversion cannot disrupt support spacing or staged movement.
 
 

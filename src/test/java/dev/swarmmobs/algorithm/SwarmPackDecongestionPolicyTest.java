@@ -111,6 +111,20 @@ class SwarmPackDecongestionPolicyTest {
                         eastboundDestination, self, -1));
     }
 
+    @Test void feasibleLaneSelectionMapsToTheTerrainCheckedApproachWaypoint() {
+        Vec2 self = new Vec2(0, 0);
+        Vec2 base = new Vec2(0, 5);
+        var proposed = new SwarmPackDecongestionPolicy.Choice(1, true, 0, 0);
+        var feasible = SwarmPackDecongestionPolicy.chooseFeasible(
+                proposed, false, true);
+
+        assertTrue(feasible.active());
+        assertEquals(-1, feasible.side());
+        assertEquals(new Vec2(-2.5, 5),
+                SwarmPackDecongestionPolicy.waypointAlongApproach(
+                        base, self, feasible.side()));
+    }
+
     @Test void rangedSupportAndBreacherKeepTheirDedicatedMovementPolicies() {
         var peers = List.of(
                 new Vec2(1, 1), new Vec2(-1, 1),

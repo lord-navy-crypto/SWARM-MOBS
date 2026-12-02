@@ -28,17 +28,29 @@ public final class SwarmFourSpeciesRoutePolicy {
         Options no = new Options(planned, planned, planned, 0, 0, 0, false);
         if (!enabled || !directlyObserved || archetype == null
                 || !finite(self) || !finite(planned) || !finite(observedTarget)
-                || !finite(heading) || heading.length() < 0.01
+                || !finite(heading)
                 || !Double.isFinite(confidence) || confidence < 0.70
-                || trafficPeers == null || trafficPeers.isEmpty()
-                || self.subtract(observedTarget).length()
-                        <= minNativeAttackProtection(archetype)) {
+                || trafficPeers == null || trafficPeers.isEmpty()) {
+            return no;
+        }
+        double headingLengthSquared = heading.x() * heading.x()
+                + heading.z() * heading.z();
+        if (!Double.isFinite(headingLengthSquared)
+                || headingLengthSquared < 1.0e-4) {
+            return no;
+        }
+        double targetDx = self.x() - observedTarget.x();
+        double targetDz = self.z() - observedTarget.z();
+        double targetDistanceSquared = targetDx * targetDx + targetDz * targetDz;
+        double minimumAttackDistance = minNativeAttackProtection(archetype);
+        if (!Double.isFinite(targetDistanceSquared)
+                || targetDistanceSquared <= minimumAttackDistance * minimumAttackDistance) {
             return no;
         }
         int base = countNear(planned, trafficPeers);
         if (base == 0) return no;
 
-        Vec2 forward = heading.normalized();
+        Vec2 forward = heading.scale(1.0 / Math.sqrt(headingLengthSquared));
         Vec2 side = new Vec2(-forward.z(), forward.x());
         Vec2 left = planned.add(side.scale(LATERAL_STEP_BLOCKS));
         Vec2 right = planned.add(side.scale(-LATERAL_STEP_BLOCKS));
@@ -109,8 +121,9 @@ public final class SwarmFourSpeciesRoutePolicy {
         double r2 = OCCUPIED_RADIUS_BLOCKS * OCCUPIED_RADIUS_BLOCKS;
         for (Vec2 peer : peers) {
             if (finite(peer)) {
-                Vec2 delta = point.subtract(peer);
-                if (delta.x() * delta.x() + delta.z() * delta.z() < r2) count++;
+                double dx = point.x() - peer.x();
+                double dz = point.z() - peer.z();
+                if (dx * dx + dz * dz < r2) count++;
             }
         }
         return count;

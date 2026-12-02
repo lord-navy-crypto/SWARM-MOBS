@@ -829,8 +829,8 @@ public final class SwarmMobEvents {
                         feasible.active() ? feasible.side() : 0,
                         gameTick, priorLaneBlocked);
                 if (feasible.active() && crowdSide != 0) {
-                    plannedDestination = SwarmPackDecongestionPolicy.waypoint(
-                            plannedDestination, tacticalFrame.forward(), crowdSide);
+                    plannedDestination = SwarmPackDecongestionPolicy.waypointAlongApproach(
+                            plannedDestination, crowdSelf, crowdSide);
                 } else {
                     state.recordCrowdLaneRejected();
                 }

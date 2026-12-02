@@ -155,6 +155,17 @@ class SwarmFourSpeciesRoutePolicyTest {
         assertEquals(-1, rangedEven.side());
     }
 
+    @Test void nonFinitePeerCoordinatesDoNotInflateTrafficOccupancy() {
+        var options = propose(SwarmAgentArchetype.ASSAULT, List.of(
+                WAYPOINT,
+                new Vec2(Double.NaN, 1),
+                new Vec2(5, Double.POSITIVE_INFINITY)));
+
+        assertEquals(1, options.originalOccupancy());
+        assertEquals(0, options.leftOccupancy());
+        assertEquals(0, options.rightOccupancy());
+    }
+
     @Test void rejectBadCoordinateAndNonFiniteGeometryWithoutInventingWaypoints() {
         var p=SwarmFourSpeciesRoutePolicy.propose(
                 SwarmAgentArchetype.BREACHER,SELF,
