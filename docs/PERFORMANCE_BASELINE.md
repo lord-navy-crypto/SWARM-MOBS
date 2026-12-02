@@ -205,3 +205,18 @@ p95, max, and count above 50 ms; status sorting occurs only on request. Starting
 or stopping mid-tick discards any partial sample. Repeat comparable measurements
 with the same world and settings, after warmup; this is not an automatic TPS or
 per-mod attribution measurement.
+
+## Vanilla bee cooperative construction
+
+The opt-in bee hive extension still requires a full occupied parent hive,
+full honey, loaded free space and the existing mobGriefing permission. Each
+successful construction spends four of the five vanilla honey levels and
+retains one. A new hive does not clone occupants or inventory. Candidate sites
+may not occupy the parent's entrance and must have an air, fluid-free new
+entrance in the inherited facing direction. No chunks are force loaded.
+Flower and neighboring hive counts now share a single 9x3x9 scan, saturating
+at the existing score caps (8 and 4). This cuts the per-candidate block-read
+upper bound from 486 to 243 for these resource scans, excluding other checks;
+actual CPU savings require measurement. Four bee memory/policy test classes
+are included in focused CI. This does not implement a separate wax inventory
+or new crafting recipe; it improves the existing vanilla-honey construction.

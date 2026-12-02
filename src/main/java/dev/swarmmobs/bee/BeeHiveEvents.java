@@ -30,6 +30,7 @@ public final class BeeHiveEvents {
     private BeeHiveEvents() {}
 
     private record Candidate(BlockPos position, double score, int order) {}
+    private record LocalResources(int flowers, int hives) {}
 
     public static void onEntityTick(EntityTickEvent.Post event) {
         if (!(event.getEntity() instanceof Bee bee)
@@ -74,19 +75,22 @@ public final class BeeHiveEvents {
         var kind = natural ? ColonyPhysicalGrowth.Kind.BEE_NEST
                 : ColonyPhysicalGrowth.Kind.BEEHIVE;
         List<Candidate> candidates = new ArrayList<>();
+        Direction facing = parentState.getValue(BeehiveBlock.FACING);
         int order = 0;
         for (Direction direction : Direction.Plane.HORIZONTAL) {
             BlockPos site = home.relative(direction);
-            if (!isAvailableSite(level, site)) {
+            if (!isAvailableSite(level, site)
+                    || !BeeHiveGrowthPolicy.entrancesAvailable(
+                            site.equals(home.relative(facing)),
+                            isOpenEntrance(level, site.relative(facing)))) {
                 order++;
                 continue;
             }
-            int flowers = countNearbyFlowers(level, site);
-            int hives = countNearbyHives(level, site, home);
+            LocalResources resources = countLocalResources(level, site, home);
             int threats = Math.min(3, level.getEntitiesOfClass(Monster.class,
                     new AABB(site).inflate(8.0), Monster::isAlive).size());
             double score = BeeHiveGrowthPolicy.expansionSiteScore(
-                    new BeeHiveGrowthPolicy.SiteSignals(flowers, hives, threats));
+                    new BeeHiveGrowthPolicy.SiteSignals(resources.flowers(), resources.hives(), threats));
             candidates.add(new Candidate(site, score, order++));
         }
 
@@ -97,8 +101,11 @@ public final class BeeHiveEvents {
             if (!ColonyPhysicalGrowth.placeOne(level, home, site, kind)) continue;
             // Honey is the construction reserve. The new hive is a normal,
             // EMPTY vanilla block entity, not a cloned inventory.
+            int remainingHoney = BeeHiveGrowthPolicy.remainingHoneyAfterGrowth(
+                    parentState.getValue(BeehiveBlock.HONEY_LEVEL),
+                    BeehiveBlock.MAX_HONEY_LEVELS);
             if (!level.setBlock(home,
-                    parentState.setValue(BeehiveBlock.HONEY_LEVEL, 0),
+                    parentState.setValue(BeehiveBlock.HONEY_LEVEL, remainingHoney),
                     net.minecraft.world.level.block.Block.UPDATE_ALL)) {
                 level.removeBlock(site, false);
                 return;
@@ -118,35 +125,34 @@ public final class BeeHiveEvents {
                         entity -> entity.isAlive()).isEmpty();
     }
 
-    private static int countNearbyFlowers(ServerLevel level, BlockPos center) {
-        int count = 0;
+    private static boolean isOpenEntrance(ServerLevel level, BlockPos pos) {
+        return level.isInWorldBounds(pos) && level.hasChunkAt(pos)
+                && level.getBlockState(pos).isAir()
+                && level.getFluidState(pos).isEmpty();
+    }
+
+    /** One loaded-block scan; counts may saturate because the score does too. */
+    private static LocalResources countLocalResources(ServerLevel level,
+            BlockPos center, BlockPos parent) {
+        int flowers = 0;
+        int hives = 0;
         for (int dx = -SITE_FLOWER_RADIUS; dx <= SITE_FLOWER_RADIUS; dx++) {
             for (int dy = -1; dy <= 1; dy++) {
                 for (int dz = -SITE_FLOWER_RADIUS; dz <= SITE_FLOWER_RADIUS; dz++) {
                     BlockPos pos = center.offset(dx, dy, dz);
-                    if (level.hasChunkAt(pos)
-                            && level.getBlockState(pos).is(net.minecraft.tags.BlockTags.FLOWERS)) {
-                        count++;
-                    }
-                }
-            }
-        }
-        return count;
-    }
-
-    private static int countNearbyHives(ServerLevel level, BlockPos center,
-            BlockPos parent) {
-        int count = 0;
-        for (int dx = -4; dx <= 4; dx++) {
-            for (int dy = -1; dy <= 1; dy++) {
-                for (int dz = -4; dz <= 4; dz++) {
-                    BlockPos pos = center.offset(dx, dy, dz);
-                    if (pos.equals(parent) || !level.hasChunkAt(pos)) continue;
+                    if (!level.isInWorldBounds(pos) || !level.hasChunkAt(pos)) continue;
                     var state = level.getBlockState(pos);
-                    if (state.is(Blocks.BEE_NEST) || state.is(Blocks.BEEHIVE)) count++;
+                    if (flowers < BeeHiveGrowthPolicy.FLOWER_SCORE_CAP
+                            && state.is(net.minecraft.tags.BlockTags.FLOWERS)) flowers++;
+                    if (hives < BeeHiveGrowthPolicy.HIVE_SCORE_CAP
+                            && !pos.equals(parent)
+                            && (state.is(Blocks.BEE_NEST) || state.is(Blocks.BEEHIVE))) hives++;
+                    if (flowers >= BeeHiveGrowthPolicy.FLOWER_SCORE_CAP
+                            && hives >= BeeHiveGrowthPolicy.HIVE_SCORE_CAP)
+                        return new LocalResources(flowers, hives);
                 }
             }
         }
-        return count;
+        return new LocalResources(flowers, hives);
     }
 }
