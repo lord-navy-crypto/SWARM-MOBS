@@ -780,7 +780,7 @@ public final class SwarmCooperationGameTests {
                 }
             }
 
-            Vec3 target = helper.absoluteVec(new Vec3(6.5, 1.5, 2.5));
+            Vec3 target = helper.absoluteVec(new Vec3(14.5, 1.5, 2.5));
             player.setPos(target.x, target.y, target.z);
             player.setNoGravity(true);
             player.setInvulnerable(true);
@@ -793,7 +793,7 @@ public final class SwarmCooperationGameTests {
             state.rememberTarget(player.getUUID(), helper.getTick(), true);
             long now = helper.getLevel().getGameTime();
             state.stabilizeSpecialization(SwarmTaskType.FLANK,
-                    SwarmSpecialization.FLANKER_LEFT, now, 200, 200);
+                    SwarmSpecialization.FLANKER_LEFT, now, 0, 0);
             state.stabilizeRole(SwarmRole.FLANK_LEFT, now, 0);
             state.updateLocalPlan(0, 0, SwarmRole.FLANK_LEFT,
                     player.getX(), player.getZ(), 0.0, 0.0);
