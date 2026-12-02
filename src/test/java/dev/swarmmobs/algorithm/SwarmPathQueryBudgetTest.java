@@ -162,6 +162,17 @@ class SwarmPathQueryBudgetTest {
     }
 
     @Test
+    void tokenReservationComparisonCannotOverflowForLargeBudgets() {
+        var budget = new SwarmPathQueryBudget();
+        assertTrue(budget.tryReserve(A, 0, 1, Integer.MAX_VALUE));
+        assertFalse(budget.tryReserve(B, 0, Integer.MAX_VALUE, Integer.MAX_VALUE));
+        // C cannot steal B's full-budget FIFO reservation through int overflow.
+        assertFalse(budget.tryReserve(C, 0, 1, Integer.MAX_VALUE));
+        assertEquals(2, budget.snapshot(0, Integer.MAX_VALUE).waiters());
+        assertTrue(budget.tryReserve(B, 1, Integer.MAX_VALUE, Integer.MAX_VALUE));
+    }
+
+    @Test
     void waiterQueueHasAHardMemoryBound() {
         var budget = new SwarmPathQueryBudget();
         assertTrue(budget.tryReserve(A, 0, 8, 8));

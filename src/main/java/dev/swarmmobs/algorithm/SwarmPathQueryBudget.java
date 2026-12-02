@@ -60,7 +60,10 @@ public final class SwarmPathQueryBudget {
         int protectedTokens = first != null && !first.getKey().equals(requester)
                 ? first.getValue().requiredTokens()
                 : 0;
-        if (remainingTokens < requestedTokens + protectedTokens) {
+        // Subtract before comparing: requestedTokens + protectedTokens can
+        // overflow an int when the configured budget is exceptionally large.
+        if (remainingTokens < requestedTokens
+                || remainingTokens - requestedTokens < protectedTokens) {
             enqueue(requester, tick, requestedTokens);
             deferred++;
             return false;
