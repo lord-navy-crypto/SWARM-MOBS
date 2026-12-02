@@ -515,9 +515,7 @@ public final class SwarmMobEvents {
         // Keep existing engineering/material workers and one assault front
         // anchor; deterministically offer spare same-target Zombies the
         // missing flank assignment without a centralized squad commander.
-        var coverage = SwarmLocalRoleCoveragePolicy.choose(
-                mob.getUUID(), profile.archetype(), state.currentTask(),
-                candidateRole,
+        List<SwarmLocalRoleCoveragePolicy.Member> tacticalMembers =
                 tacticalNeighbors.stream().map(peer -> {
                     SwarmAgentState peerState = peer.getData(
                             SwarmAttachments.AGENT_STATE.get());
@@ -526,9 +524,12 @@ public final class SwarmMobEvents {
                             peerState.role(), peerState.currentTask(),
                             peerState.hasRecentNavigationPathFailure(
                                     peerState.role(), gameTick, 80L));
-                }).toList(),
-                SwarmConfig.DIVISION_OF_LABOR_ENABLED.get()
-                        && !searchMode && squadCombat && confidence >= 0.65);
+                }).toList();
+        boolean coordinatingFlanks = SwarmConfig.DIVISION_OF_LABOR_ENABLED.get()
+                && !searchMode && squadCombat && confidence >= 0.65;
+        var coverage = SwarmLocalRoleCoveragePolicy.choose(
+                mob.getUUID(), profile.archetype(), state.currentTask(),
+                candidateRole, tacticalMembers, coordinatingFlanks);
         // Spiders should cover both observed game flanks before Zombies
         // spend effort replacing a missing side. UUID order makes this
         // reproducible despite neighbor iteration order. No global squad.
@@ -537,8 +538,7 @@ public final class SwarmMobEvents {
                 && (state.role() == SwarmRole.FLANK_LEFT || state.role() == SwarmRole.FLANK_RIGHT)
                 && state.hasRecentNavigationPathFailure(state.role(), gameTick, 80L);
         boolean spiderRecoveryReassignment = false;
-        if (mob instanceof Spider && !searchMode
-                && squadCombat && confidence >= 0.65) {
+        if (mob instanceof Spider && coordinatingFlanks) {
             SwarmRole heldRecoveryRole = state.activeSpiderRecoveryRole(gameTick);
             if (spiderFlankFailure) {
                 List<SwarmSpiderFlankBalancePolicy.Member> spiderMembers = tacticalNeighbors.stream()
@@ -568,9 +568,27 @@ public final class SwarmMobEvents {
                         SwarmConfig.DIVISION_OF_LABOR_ENABLED.get());
             }
         }
+        boolean assaultFlankFailure = mob instanceof Zombie
+                && (state.role() == SwarmRole.FLANK_LEFT
+                    || state.role() == SwarmRole.FLANK_RIGHT)
+                && state.hasRecentNavigationPathFailure(state.role(), gameTick, 80L);
+        boolean assaultRecoveryReassignment = false;
+        if (mob instanceof Zombie && coordinatingFlanks) {
+            SwarmRole heldAssaultRole = state.activeAssaultRecoveryRole(gameTick);
+            if (assaultFlankFailure) {
+                proposedRole = SwarmLocalRoleCoveragePolicy.recoverFailedAssaultFlank(
+                        mob.getUUID(), state.currentTask(), state.role(),
+                        tacticalMembers, true, state.assaultFlankRecoveryAttempted(),
+                        coordinatingFlanks);
+                assaultRecoveryReassignment = proposedRole != state.role();
+            } else if (heldAssaultRole != null) {
+                proposedRole = heldAssaultRole;
+            }
+        }
         boolean urgentVacancy = coverage.fillingMissingFlank()
                 || coverage.frontAnchor()
-                || (mob instanceof Spider && proposedRole != state.role());
+                || (mob instanceof Spider && proposedRole != state.role())
+                || assaultRecoveryReassignment;
         SwarmRole tacticalRole = state.stabilizeRole(
                 proposedRole,
                 gameTick,
@@ -580,6 +598,9 @@ public final class SwarmMobEvents {
         );
         if (spiderRecoveryReassignment && tacticalRole == proposedRole) {
             state.holdSpiderRecoveryRole(tacticalRole, gameTick);
+        }
+        if (assaultRecoveryReassignment && tacticalRole == proposedRole) {
+            state.holdAssaultRecoveryRole(tacticalRole, gameTick);
         }
         state.updateVacantFlankCoverage(
                 coverage.fillingMissingFlank() && tacticalRole == coverage.role());

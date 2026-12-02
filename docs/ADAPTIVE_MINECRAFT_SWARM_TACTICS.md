@@ -187,3 +187,7 @@ The native moveTo acceptance and measured physical arrival are separate counters
 ### Scale-test instrumentation and hot-path allocation reduction
 
 The live 20/50/100 fixtures now run 200 ticks rather than 80, print the tick-sampler snapshot while the sampler is still active, and emit per-species movement/navigation/arrival counters. This makes it easier to distinguish a fast-moving Zombie cohort from a stalled Skeleton cohort. The combat planner's alignment calculation no longer allocates a temporary list each planning update and ignores non-finite velocity samples. The bounded local role-coverage roster now deduplicates eligible Assault IDs with a small scan rather than allocating a HashSet per agent update. These are allocation reductions by code inspection; no measured CPU saving is claimed until a before/after controlled benchmark is run.
+
+### Failed Zombie flank recovery
+
+A Zombie/Assault agent that receives repeated real Minecraft PLAN navigation failures while assigned to a flank now attempts one alternate flank. A healthy same-target Spider or Zombie already on that side wins; competing failed flankers use UUID order so only one takes the vacant lane. If the alternate route also fails, or another agent owns the side, the failed Zombie falls back to rear pressure. A short recovery-role lease prevents immediate oscillation after the first accepted command. Engineering/material workers are excluded, and ordinary vanilla melee/targeting remains unchanged.

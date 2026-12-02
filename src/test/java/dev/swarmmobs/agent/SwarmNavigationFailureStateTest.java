@@ -133,4 +133,24 @@ class SwarmNavigationFailureStateTest {
         assertTrue(execution.observe(14, 4, 20));
         assertEquals(1, execution.arrivedWaypoints());
     }
+    @Test void acceptedZombieRecoveryLeaseSurvivesPathSuccessAndExpires() {
+        var state = new SwarmAgentState();
+        state.holdAssaultRecoveryRole(SwarmRole.FLANK_RIGHT, 100);
+        state.recordNavigationPathFailure(101, SwarmRole.FLANK_RIGHT);
+        state.clearNavigationFailureStreak();
+        assertEquals(SwarmRole.FLANK_RIGHT, state.activeAssaultRecoveryRole(120));
+        assertTrue(state.assaultFlankRecoveryAttempted());
+        assertNull(state.activeAssaultRecoveryRole(180));
+        assertFalse(state.assaultFlankRecoveryAttempted());
+    }
+
+    @Test void targetChangeInvalidatesZombieRecoveryLease() {
+        var state = new SwarmAgentState();
+        state.bindTacticalTarget(new java.util.UUID(0, 1));
+        state.holdAssaultRecoveryRole(SwarmRole.REAR_PRESSURE, 100);
+        state.bindTacticalTarget(new java.util.UUID(0, 2));
+        assertNull(state.activeAssaultRecoveryRole(101));
+        assertFalse(state.assaultFlankRecoveryAttempted());
+    }
+
 }

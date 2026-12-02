@@ -94,6 +94,47 @@ public final class SwarmLocalRoleCoveragePolicy {
         return new Coverage(original, false, false, availableAssaults);
     }
 
+    /**
+     * Reassign a Zombie whose current flank has repeatedly been rejected by
+     * real Minecraft navigation. A healthy alternate flank wins; competing
+     * failed Zombies use UUID order so only one claims the vacant side.
+     */
+    public static SwarmRole recoverFailedAssaultFlank(
+            UUID self, SwarmTaskType selfTask, SwarmRole current,
+            List<Member> nearby, boolean selfRouteFailed,
+            boolean recoveryAlreadyAttempted, boolean coordinating) {
+        SwarmRole normal = current == null ? SwarmRole.CHASER : current;
+        if (!coordinating || self == null || isCommittedWorker(selfTask)
+                || !selfRouteFailed
+                || (normal != SwarmRole.FLANK_LEFT && normal != SwarmRole.FLANK_RIGHT)) {
+            return normal;
+        }
+        if (recoveryAlreadyAttempted) return SwarmRole.REAR_PRESSURE;
+
+        SwarmRole alternate = normal == SwarmRole.FLANK_LEFT
+                ? SwarmRole.FLANK_RIGHT : SwarmRole.FLANK_LEFT;
+        if (nearby != null) {
+            for (Member member : nearby) {
+                if (member == null || member.id() == null
+                        || member.id().equals(self)
+                        || isCommittedWorker(member.task())
+                        || (member.archetype() != SwarmAgentArchetype.ASSAULT
+                            && member.archetype() != SwarmAgentArchetype.FLANKER)) {
+                    continue;
+                }
+                if (member.role() == alternate
+                        && (!member.routeFailed() || member.id().compareTo(self) < 0)) {
+                    return SwarmRole.REAR_PRESSURE;
+                }
+                if (member.role() == normal && member.routeFailed()
+                        && member.id().compareTo(self) < 0) {
+                    return SwarmRole.REAR_PRESSURE;
+                }
+            }
+        }
+        return alternate;
+    }
+
     private static boolean isCommittedWorker(SwarmTaskType task) {
         return task == SwarmTaskType.ENGINEERING || task == SwarmTaskType.MATERIAL;
     }

@@ -127,6 +127,10 @@ public final class SwarmAgentState {
     private boolean spiderFlankRecoveryAttempted;
     private SwarmRole spiderRecoveryRole;
     private long spiderRecoveryUntilTick = Long.MIN_VALUE;
+    // One bounded recovery lease for a Zombie/Assault flank failure.
+    private boolean assaultFlankRecoveryAttempted;
+    private SwarmRole assaultRecoveryRole;
+    private long assaultRecoveryUntilTick = Long.MIN_VALUE;
     private long skeletonPathRejectFallbacks;
     private long zombiePathRejectFallbacks;
     private SwarmPlannerContext plannerContext = SwarmPlannerContext.NONE;
@@ -937,6 +941,9 @@ public final class SwarmAgentState {
         spiderFlankRecoveryAttempted = false;
         spiderRecoveryRole = null;
         spiderRecoveryUntilTick = Long.MIN_VALUE;
+        assaultFlankRecoveryAttempted = false;
+        assaultRecoveryRole = null;
+        assaultRecoveryUntilTick = Long.MIN_VALUE;
     }
 
     /** An accepted command clears rejection evidence, but not an active role lease. */
@@ -968,6 +975,28 @@ public final class SwarmAgentState {
         spiderRecoveryRole = null;
         spiderRecoveryUntilTick = Long.MIN_VALUE;
         spiderFlankRecoveryAttempted = false;
+        return null;
+    }
+
+    public boolean assaultFlankRecoveryAttempted() {
+        return assaultFlankRecoveryAttempted;
+    }
+
+    public void holdAssaultRecoveryRole(SwarmRole role, long now) {
+        if (role == null || now < 0) return;
+        assaultFlankRecoveryAttempted = true;
+        assaultRecoveryRole = role;
+        assaultRecoveryUntilTick = now > Long.MAX_VALUE - 80
+                ? Long.MAX_VALUE : now + 80;
+    }
+
+    public SwarmRole activeAssaultRecoveryRole(long now) {
+        if (assaultRecoveryRole != null && now >= 0 && now < assaultRecoveryUntilTick) {
+            return assaultRecoveryRole;
+        }
+        assaultRecoveryRole = null;
+        assaultRecoveryUntilTick = Long.MIN_VALUE;
+        assaultFlankRecoveryAttempted = false;
         return null;
     }
 
