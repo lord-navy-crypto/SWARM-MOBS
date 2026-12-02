@@ -103,6 +103,7 @@ public final class SwarmConfig {
     public static final ModConfigSpec.BooleanValue BEE_FLOWER_RECRUITMENT_ENABLED;
     public static final ModConfigSpec.BooleanValue BEE_CONNECTED_HIVE_GROWTH_ENABLED;
     public static final ModConfigSpec.BooleanValue BEE_HONEYCOMB_PRODUCTION_ENABLED;
+    public static final ModConfigSpec.BooleanValue HERD_ALERT_ENABLED;
     public static final ModConfigSpec.BooleanValue BEE_COLONY_SHELTER_ENABLED;
     public static final ModConfigSpec.IntValue NEST_MAX_POPULATION;
     public static final ModConfigSpec.BooleanValue NEST_ADAPTIVE_RECRUITMENT;
@@ -481,6 +482,10 @@ public final class SwarmConfig {
         BEE_HONEYCOMB_PRODUCTION_ENABLED = BUILDER
                 .comment("EXPERIMENTAL: a partially occupied, full-honey vanilla hive may produce one honeycomb from four honey levels. OFF by default; requires mobGriefing.")
                 .define("beeHoneycombProductionEnabled", false);
+
+        HERD_ALERT_ENABLED = BUILDER
+                .comment("EXPERIMENTAL: pigs, cows and sheep may use vanilla PanicGoal when a nearby same-species animal is visibly hurt or burning. No attack targets, relay or forced chunk loads. OFF by default.")
+                .define("herdAlertEnabled", false);
 
         BEE_COLONY_SHELTER_ENABLED = BUILDER
                 .comment("EXPERIMENTAL: locally warn unladen vanilla Bees about visible hostile mobs near their own hive and let a deterministic subset return home. Does not assign attack targets; OFF by default.")

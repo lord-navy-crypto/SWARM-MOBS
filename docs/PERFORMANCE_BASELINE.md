@@ -244,3 +244,18 @@ precedes item spawn; a rejected spawn attempts to restore the original state
 only if the hive still has the debited state. No new item or persistent virtual
 inventory is introduced. This is an experimental game recipe, not a simulation
 of real honeybee metabolism. Runtime verification is required before release.
+
+## Optional passive animal herd awareness
+
+`herdAlertEnabled` (default false) installs a separate vanilla PanicGoal
+adapter for pigs, cows and sheep. It observes actual, visible, same-type nearby
+animals with current hurt/fire state, not an inferred hostile target. The
+original panic goal and vanilla breeding/tempting behavior remain installed.
+Peer sampling occurs at most once per 20 game ticks per animal while the
+optional goal is eligible. No shared target, rebroadcast, attack or block
+modification is added. A witnessed event permits a brief vanilla panic run;
+no manual route generation or forced chunk loading. Goal registration uses
+weak keys to prevent duplicate installation on rejoining the same entity.
+The adapter is limited to passive livestock, not villagers or illagers.
+The new focused unit tests cover cadence and alert eligibility, not live
+navigation; dedicated GameTests remain necessary before enabling by default.
