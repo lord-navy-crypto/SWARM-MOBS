@@ -4,6 +4,7 @@ import dev.swarmmobs.bee.BeeHiveEvents;
 import dev.swarmmobs.bee.BeeColonyEvents;
 import dev.swarmmobs.bee.BeeFlowerEvents;
 import dev.swarmmobs.command.SwarmCommands;
+import dev.swarmmobs.debug.ServerTickSampler;
 import dev.swarmmobs.config.SwarmConfig;
 import dev.swarmmobs.data.SwarmAttachments;
 import dev.swarmmobs.event.SwarmMobEvents;
@@ -42,6 +43,8 @@ public final class SwarmMobs {
         NeoForge.EVENT_BUS.addListener(BeeColonyEvents::onEntityTick);
         NeoForge.EVENT_BUS.addListener(BeeFlowerEvents::onEntityTick);
         NeoForge.EVENT_BUS.addListener(SwarmCommands::onRegisterCommands);
+        NeoForge.EVENT_BUS.addListener(ServerTickSampler::onPre);
+        NeoForge.EVENT_BUS.addListener(ServerTickSampler::onPost);
 
         LOGGER.info("Swarm Mobs {} initialized: deterministic swarm control active; local Ollama AI Shadow Mode available and OFF by default.",
                 modContainer.getModInfo().getVersion());

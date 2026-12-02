@@ -190,3 +190,18 @@ spectator, creative-mode or absent incumbent loses this preference.
 This does not pin a target forever, override sensing dropout, or force mobs
 to act on exact positions from relayed observations. The policy is limited
 to the direct visible-player selection path.
+
+## Optional server-wide tick sampling
+
+Operator commands: `/swarmmobs performance start` resets and enables a new
+sample; `/swarmmobs performance status` reads it; `/swarmmobs performance stop`
+freezes the sample for inspection. The sampler is off by default, lives only on
+the logical server, and does not alter entity behavior. It records the elapsed
+wall-clock interval between NeoForge ServerTickEvent.Pre and Post, not the
+inter-tick sleep or isolated mod CPU time. Its listener ordering can omit work
+outside those event boundaries. The most recent 1,200 completed samples are
+retained (about 60 seconds at 20 TPS). Reports include count, mean, nearest-rank
+p95, max, and count above 50 ms; status sorting occurs only on request. Starting
+or stopping mid-tick discards any partial sample. Repeat comparable measurements
+with the same world and settings, after warmup; this is not an automatic TPS or
+per-mod attribution measurement.

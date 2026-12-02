@@ -22,6 +22,7 @@ import dev.swarmmobs.registry.SwarmNestBlocks;
 import dev.swarmmobs.data.SwarmAttachments;
 import dev.swarmmobs.algorithm.TargetObservation;
 import dev.swarmmobs.debug.SwarmDebugState;
+import dev.swarmmobs.debug.ServerTickSampler;
 import dev.swarmmobs.network.SwarmControlNetwork;
 import dev.swarmmobs.experiment.SwarmExperimentManager;
 import dev.swarmmobs.experiment.SwarmExperimentMetrics;
@@ -233,10 +234,30 @@ public final class SwarmCommands {
                         .then(Commands.literal("apply")
                                 .executes(context -> runAiActive(context.getSource()))));
 
+        root.then(Commands.literal("performance")
+                .requires(source -> source.hasPermission(2))
+                .then(Commands.literal("start").executes(context ->
+                        performance(context.getSource(), "start")))
+                .then(Commands.literal("stop").executes(context ->
+                        performance(context.getSource(), "stop")))
+                .then(Commands.literal("status").executes(context ->
+                        performance(context.getSource(), "status"))));
         root.then(experiment);
         root.then(ai);
         root.then(debug);
         dispatcher.register(root);
+    }
+
+    private static int performance(CommandSourceStack source, String action) {
+        var server = source.getServer();
+        if ("start".equals(action)) {
+            ServerTickSampler.start(server);
+        } else if ("stop".equals(action)) {
+            ServerTickSampler.stop(server);
+        }
+        String report = ServerTickSampler.report(server);
+        source.sendSuccess(() -> Component.literal(report), false);
+        return 1;
     }
 
     private static int setAiEnabled(CommandSourceStack source, boolean enabled) {
