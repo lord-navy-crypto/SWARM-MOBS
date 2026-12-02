@@ -49,7 +49,17 @@ jobs:
         with:
           gradle-version: '9.2.1'
       - name: Focused unit tests
-        run: gradle test --no-daemon --tests 'dev.swarmmobs.agent.SwarmZombieVariantPolicyTest' --tests 'dev.swarmmobs.ai.SwarmCognitiveDirectorTest' --tests 'dev.swarmmobs.ai.SwarmAiActiveStateTest' --tests 'dev.swarmmobs.ai.SwarmAiAutoUpdatePolicyTest' --tests 'dev.swarmmobs.algorithm.SwarmVerticalRoutePolicyTest' --tests 'dev.swarmmobs.agent.SwarmAgentNavigationTelemetryTest' --stacktrace
+        run: gradle test --no-daemon --tests 'dev.swarmmobs.agent.SwarmZombieVariantPolicyTest' --tests 'dev.swarmmobs.ai.SwarmCognitiveDirectorTest' --tests 'dev.swarmmobs.ai.SwarmAiActiveStateTest' --tests 'dev.swarmmobs.ai.SwarmAiAutoUpdatePolicyTest' --tests 'dev.swarmmobs.algorithm.SwarmVerticalRoutePolicyTest' --tests 'dev.swarmmobs.agent.SwarmAgentNavigationTelemetryTest' --tests 'dev.swarmmobs.algorithm.SwarmNeighborSelectionPolicyTest' --tests 'dev.swarmmobs.algorithm.SwarmNavigationCommandPolicyTest' --tests 'dev.swarmmobs.algorithm.SwarmObstacleProbeCadencePolicyTest' --tests 'dev.swarmmobs.algorithm.SwarmPathQueryBudgetTest' --tests 'dev.swarmmobs.agent.SwarmAgentSensingTelemetryTest' --stacktrace
+      - name: Upload JUnit diagnostics
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: junit-diagnostics-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            build/test-results/test/
+            build/reports/tests/test/
+          if-no-files-found: warn
+          retention-days: 14
 
   runtime-tests:
     runs-on: ubuntu-latest
@@ -66,11 +76,21 @@ jobs:
       - name: Focused runtime GameTest
         shell: bash
         run: |
+          set -o pipefail
+          mkdir -p build/ci-diagnostics
           if [[ "${{ github.event_name }}" == "workflow_dispatch" && "${{ inputs.full_suite }}" == "true" ]]; then
-            timeout 8m gradle runGameTestServer --no-daemon --stacktrace --warning-mode all
+            timeout 8m gradle runGameTestServer --no-daemon --stacktrace --warning-mode all 2>&1 | tee build/ci-diagnostics/gametest.log
           else
-            timeout 8m gradle runGameTestServer -PswarmGameTestFocused=true --no-daemon --stacktrace --warning-mode all
+            timeout 8m gradle runGameTestServer -PswarmGameTestFocused=true --no-daemon --stacktrace --warning-mode all 2>&1 | tee build/ci-diagnostics/gametest.log
           fi
+      - name: Upload GameTest diagnostics
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: gametest-diagnostics-${{ github.run_id }}-${{ github.run_attempt }}
+          path: build/ci-diagnostics/gametest.log
+          if-no-files-found: warn
+          retention-days: 14
 
   package:
     needs: [compile, unit-tests, runtime-tests]

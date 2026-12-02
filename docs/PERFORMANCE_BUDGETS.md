@@ -49,3 +49,12 @@ No CPU/TPS percentage improvement is claimed until an equivalent in-game profile
 - The final crowd waypoint uses the same self-to-destination approach axis as its loaded-block feasibility probes; do not validate one axis and apply another.
 - Four-species occupancy uses squared X/Z deltas directly, avoiding a temporary vector and square root for each peer comparison.
 - Capability-slot and vacant-flank ranks now count unique preceding UUIDs in the capped local roster instead of building and sorting temporary roster lists for every mob. Results remain deterministic and independent of neighbor iteration order.
+
+## CI regression diagnostics
+
+The focused JUnit job explicitly includes bounded neighbor selection, navigation
+command policy, obstacle probe cadence, path query budgets, and sensing telemetry.
+Both successful and failed runs preserve JUnit XML/HTML reports and the GameTest
+console log as separate diagnostic artifacts. The runtime pipeline uses pipefail
+so logging cannot hide a nonzero Gradle or timeout exit status. These artifacts
+support failure investigation but do not establish a measured MSPT improvement.
