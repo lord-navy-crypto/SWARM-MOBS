@@ -258,6 +258,8 @@ public final class SwarmApproachGoal extends Goal {
     @Override
     public void tick() {
         refreshMovementEpisode();
+        mob.getData(SwarmAttachments.AGENT_STATE.get()).waypointExecution()
+                .observe(mob.getX(), mob.getY(), mob.getZ());
         if (updateOptionalWaypointProgress()) return;
         updateRecoveryState();
 
@@ -268,6 +270,8 @@ public final class SwarmApproachGoal extends Goal {
 
     @Override
     public void stop() {
+        mob.getData(SwarmAttachments.AGENT_STATE.get()).waypointExecution()
+                .observe(mob.getX(), mob.getY(), mob.getZ());
         mob.getNavigation().stop();
         if (mob.level() instanceof ServerLevel level) {
             SwarmPathBudgetRegistry.cancel(level, mob);
@@ -605,6 +609,7 @@ public final class SwarmApproachGoal extends Goal {
             lastRejectedY = navigationY;
             lastRejectedZ = navigationZ;
             state.recordNavigationCommandRejection();
+            state.waypointExecution().cancel();
             if (navigationMode == SwarmNavigationMode.PLAN) {
                 state.recordNavigationPathFailure(now, state.role());
             }
@@ -631,6 +636,7 @@ public final class SwarmApproachGoal extends Goal {
                     BlockPos.containing(navigationX, navigationY, navigationZ));
         }
         state.clearNavigationFailureStreak();
+        state.waypointExecution().accept(navigationX, navigationY, navigationZ);
         commandIssued = true;
         lastCommandTick = now;
         lastCommandX = navigationX;

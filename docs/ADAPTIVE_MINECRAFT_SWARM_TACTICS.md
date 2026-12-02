@@ -179,3 +179,7 @@ The route cache now performs periodic cleanup rather than a full scan on each lo
 ### Live moving scale fixtures
 
 Focused NeoForge GameTests now include distinct 20/50/100 entity fixtures in a generated 32x4x32 arena. Native mob movement is enabled. Each test measures real displacement, active navigation, proximity to the current plan, path-evidence counters, role changes, and server-wide tick durations. Reports are emitted as SWARM_LIVE_SCALE lines. These are short load smoke tests, not controlled long-run TPS benchmarks or proof of completion of a particular encounter pattern; nearCurrentPlan is a sampled proximity measurement. No artificial path responses or movement speed overrides are used.
+
+### Physical waypoint completion telemetry
+
+The native moveTo acceptance and measured physical arrival are separate counters. The execution tracker observes the mob's real XYZ position after a command has been accepted, counts a matching waypoint once per episode, and clears obsolete pending waypoints on goal/target resets or rejection. It does not query pathfinders or alter combat eligibility. The 20/50/100 fixtures emit both counters; an arrival within the configured local tolerance is not equivalent to tactical success. This is an acceptance and debugging foundation, not a claim that every requested encounter behavior has been implemented.

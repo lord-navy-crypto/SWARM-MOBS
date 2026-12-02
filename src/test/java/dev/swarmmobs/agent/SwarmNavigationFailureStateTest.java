@@ -105,4 +105,32 @@ class SwarmNavigationFailureStateTest {
         state.bindTacticalTarget(new java.util.UUID(0, 2));
         assertNull(state.activeSpiderRecoveryRole(101));
     }
+    @Test void acceptedPathAndPhysicalArrivalAreDifferentEvents() {
+        var state = new SwarmAgentState();
+        var execution = state.waypointExecution();
+        execution.accept(10, 4, 20);
+        assertEquals(1, execution.acceptedCommands());
+        assertEquals(0, execution.arrivedWaypoints());
+        assertFalse(execution.observe(10, 1, 20));
+        assertFalse(execution.observe(8, 4, 20));
+        assertTrue(execution.observe(10, 4, 20));
+        execution.accept(10.1, 4, 20);
+        assertFalse(execution.observe(10, 4, 20));
+        assertEquals(2, execution.acceptedCommands());
+        assertEquals(1, execution.arrivedWaypoints());
+    }
+
+    @Test void cancelledOrReplacedWaypointCannotReportOldArrival() {
+        var state = new SwarmAgentState();
+        var execution = state.waypointExecution();
+        execution.accept(10, 4, 20);
+        execution.accept(14, 4, 20);
+        assertFalse(execution.observe(10, 4, 20));
+        state.clearNavigationTelemetry();
+        assertFalse(execution.observe(14, 4, 20));
+        assertEquals(0, execution.arrivedWaypoints());
+        execution.accept(14, 4, 20);
+        assertTrue(execution.observe(14, 4, 20));
+        assertEquals(1, execution.arrivedWaypoints());
+    }
 }

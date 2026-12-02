@@ -99,6 +99,7 @@ public final class SwarmMovementScaleGameTests {
                     int alive = 0, moved = 0, targeted = 0, activeNavigation = 0;
                     int nearPlannedPoint = 0, peakNeighbors = 0;
                     long queries = 0, rejections = 0, roleChanges = 0;
+                    long acceptedCommands = 0, arrivedWaypoints = 0;
                     double totalDisplacement = 0.0;
                     for (int i = 0; i < mobs.size(); i++) {
                         PathfinderMob mob = mobs.get(i);
@@ -119,14 +120,16 @@ public final class SwarmMovementScaleGameTests {
                         queries += state.plannerPathQueryCount();
                         rejections += state.navigationCommandRejections();
                         roleChanges += state.roleReassignmentCount();
+                        acceptedCommands += state.waypointExecution().acceptedCommands();
+                        arrivedWaypoints += state.waypointExecution().arrivedWaypoints();
                     }
                     var budgetAfter = SwarmPathBudgetRegistry.snapshot(level);
                     ServerTickSampler.stop(server);
                     System.out.printf(Locale.ROOT,
-                            "SWARM_LIVE_SCALE mobs=%d ticks=%d alive=%d moved=%d targeted=%d activeNavigation=%d nearCurrentPlan=%d meanDisplacement=%.3f maxNeighborsAtSample=%d pathEvidenceQueries=%d commandRejections=%d roleChanges=%d levelGranted=%d levelDeferred=%d%n",
+                            "SWARM_LIVE_SCALE mobs=%d ticks=%d alive=%d moved=%d targeted=%d activeNavigation=%d nearCurrentPlan=%d meanDisplacement=%.3f maxNeighborsAtSample=%d pathEvidenceQueries=%d commandRejections=%d roleChanges=%d acceptedCommands=%d arrivedWaypoints=%d levelGranted=%d levelDeferred=%d%n",
                             count, SAMPLE_TICKS, alive, moved, targeted, activeNavigation,
                             nearPlannedPoint, totalDisplacement / count, peakNeighbors,
-                            queries, rejections, roleChanges,
+                            queries, rejections, roleChanges, acceptedCommands, arrivedWaypoints,
                             budgetAfter.reservationsGranted() - budgetBefore.reservationsGranted(),
                             budgetAfter.reservationsDeferred() - budgetBefore.reservationsDeferred());
                     System.out.println("SWARM_LIVE_SCALE " + count + " " + ServerTickSampler.report(server));
@@ -140,6 +143,10 @@ public final class SwarmMovementScaleGameTests {
                     }
                     if (peakNeighbors > SwarmConfig.MAX_NEIGHBORS.get()) {
                         helper.fail("Neighbor cap exceeded: " + peakNeighbors);
+                        return;
+                    }
+                    if (arrivedWaypoints > acceptedCommands) {
+                        helper.fail("Waypoint arrival counter exceeded real accepted commands");
                         return;
                     }
                     if (budgetAfter.reservedTokens() > budgetAfter.tokenLimit()) {

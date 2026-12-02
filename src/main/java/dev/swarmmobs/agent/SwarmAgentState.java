@@ -7,6 +7,7 @@ import dev.swarmmobs.algorithm.SwarmSupportPositionPolicy;
 import dev.swarmmobs.algorithm.SwarmTacticalHysteresisPolicy;
 import dev.swarmmobs.algorithm.SwarmGameHandoffTimeoutPolicy;
 import dev.swarmmobs.algorithm.SwarmFailedWaypointMemory;
+import dev.swarmmobs.algorithm.SwarmWaypointExecution;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.block.state.BlockState;
 
@@ -117,6 +118,7 @@ public final class SwarmAgentState {
     // Number of active movement episodes invalidated by changed game context.
     private long navigationEpisodeResets;
     private long navigationCommandRejections;
+    private final SwarmWaypointExecution waypointExecution = new SwarmWaypointExecution();
     // A role-specific recent failure streak feeds decentralized flank replacement.
     private long navigationPathFailureTick = Long.MIN_VALUE;
     private SwarmRole navigationPathFailureRole;
@@ -192,6 +194,7 @@ public final class SwarmAgentState {
             return false;
         }
         tacticalAssignmentTarget = selectedTarget;
+        waypointExecution.cancel();
         clearRecentNavigationPathFailure();
         resetSupportPositionState();
         tacticalPattern = "STANDARD";
@@ -893,6 +896,10 @@ public final class SwarmAgentState {
 
     public long navigationEpisodeResets() {
         return navigationEpisodeResets;
+    }
+
+    public SwarmWaypointExecution waypointExecution() {
+        return waypointExecution;
     }
 
     public long navigationCommandRejections() {
@@ -1600,6 +1607,7 @@ public final class SwarmAgentState {
     }
 
     public void clearNavigationTelemetry() {
+        waypointExecution.cancel();
         clearPlannerTelemetry();
         this.navigationMode = SwarmNavigationMode.PLAN;
         this.hasNavigationWaypoint = false;
