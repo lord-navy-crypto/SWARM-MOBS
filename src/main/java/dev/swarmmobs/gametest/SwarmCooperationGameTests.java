@@ -327,9 +327,10 @@ public final class SwarmCooperationGameTests {
                                 + combinedArmsPlans);
                         return;
                     }
-                    if (laneUsers < 1 || distinctDestinations.size() < 5) {
-                        helper.fail("The squad did not demonstrate route diversity: laneUsers="
-                                + laneUsers + ", distinctDestinations=" + distinctDestinations.size());
+                    if (distinctDestinations.size() < 5) {
+                        helper.fail("The 20-mob squad did not demonstrate formation route diversity: "
+                                + "distinctDestinations=" + distinctDestinations.size()
+                                + ", crowdLaneUsers=" + laneUsers);
                         return;
                     }
                     if (!roles.containsAll(EnumSet.of(
@@ -358,6 +359,102 @@ public final class SwarmCooperationGameTests {
             templateNamespace = SwarmMobs.MOD_ID,
             template = TEMPLATE,
             timeoutTicks = 100)
+
+    @PrefixGameTestTemplate(false)
+    @GameTest(batch = "swarm_focused_crowd_lane",
+            templateNamespace = SwarmMobs.MOD_ID,
+            template = TEMPLATE,
+            timeoutTicks = 80)
+    public static void denseAssaultSquadUsesAValidatedSideLane(GameTestHelper helper) {
+        SwarmRuntimeGameTests.TestPlayerHandle handle =
+                SwarmRuntimeGameTests.createTickingTestPlayer(helper, GameType.SURVIVAL);
+        var player = handle.player();
+        boolean previousEnabled = SwarmConfig.ENABLED.get();
+        boolean previousDivision = SwarmConfig.DIVISION_OF_LABOR_ENABLED.get();
+        int previousPlanInterval = SwarmConfig.PLAN_INTERVAL_TICKS.get();
+        int previousPatternHold = SwarmConfig.TACTICAL_PATTERN_HYSTERESIS_TICKS.get();
+        Runnable restore = () -> {
+            SwarmConfig.ENABLED.set(previousEnabled);
+            SwarmConfig.DIVISION_OF_LABOR_ENABLED.set(previousDivision);
+            SwarmConfig.PLAN_INTERVAL_TICKS.set(previousPlanInterval);
+            SwarmConfig.TACTICAL_PATTERN_HYSTERESIS_TICKS.set(previousPatternHold);
+            handle.close();
+        };
+
+        try {
+            SwarmConfig.ENABLED.set(true);
+            SwarmConfig.DIVISION_OF_LABOR_ENABLED.set(true);
+            SwarmConfig.PLAN_INTERVAL_TICKS.set(1);
+            SwarmConfig.TACTICAL_PATTERN_HYSTERESIS_TICKS.set(0);
+
+            for (int x = 0; x <= 4; x++) {
+                for (int z = 0; z <= 4; z++) {
+                    helper.setBlock(new BlockPos(x, 0, z), Blocks.STONE);
+                }
+            }
+
+            Vec3 target = helper.absoluteVec(new Vec3(2.5, 1.5, 0.5));
+            player.setPos(target.x, target.y, target.z);
+            player.setNoGravity(true);
+            player.setInvulnerable(true);
+
+            double[][] positions = {
+                    {0.5, 3.5}, {2.0, 3.5}, {3.5, 3.5},
+                    {0.5, 4.5}, {2.0, 4.5}, {3.5, 4.5}
+            };
+            List<PathfinderMob> mobs = new ArrayList<>(positions.length);
+            for (double[] position : positions) {
+                BlockPos spawn = new BlockPos((int) Math.floor(position[0]), 1,
+                        (int) Math.floor(position[1]));
+                PathfinderMob mob = helper.spawn(EntityType.ZOMBIE, spawn);
+                Vec3 worldPosition = helper.absoluteVec(
+                        new Vec3(position[0], 1.0, position[1]));
+                mob.setPos(worldPosition.x, worldPosition.y, worldPosition.z);
+                mob.setNoGravity(true);
+                mob.setInvulnerable(true);
+                var movementSpeed = mob.getAttribute(Attributes.MOVEMENT_SPEED);
+                if (movementSpeed != null) movementSpeed.setBaseValue(0.0);
+                mob.setTarget(player);
+                mobs.add(mob);
+            }
+
+            helper.runAfterDelay(20, () -> {
+                int targeted = 0;
+                int chasers = 0;
+                int laneUsers = 0;
+                StringBuilder details = new StringBuilder();
+                for (PathfinderMob mob : mobs) {
+                    SwarmAgentState state = mob.getData(SwarmAttachments.AGENT_STATE.get());
+                    if (state == null) {
+                        restore.run();
+                        helper.fail("Crowd-lane fixture lost a SwarmAgentState");
+                        return;
+                    }
+                    if (player.getUUID().equals(state.targetId())) targeted++;
+                    if (state.role() == SwarmRole.CHASER) chasers++;
+                    if (state.crowdLaneUses() > 0) laneUsers++;
+                    details.append(state.role())
+                            .append(":uses=").append(state.crowdLaneUses())
+                            .append(",rejected=").append(state.crowdLaneRejected())
+                            .append("; ");
+                }
+
+                if (targeted < 5 || chasers < 1 || laneUsers < 1) {
+                    restore.run();
+                    helper.fail("Dense same-target Assault squad did not apply a verified side lane: "
+                            + "targeted=" + targeted + ", chasers=" + chasers
+                            + ", laneUsers=" + laneUsers + ", members=[" + details + "]");
+                    return;
+                }
+                restore.run();
+                helper.succeed();
+            });
+        } catch (RuntimeException | Error exception) {
+            restore.run();
+            throw exception;
+        }
+    }
+
     public static void liveTargetMotionChangesSquadGeometryAndReturnsToSurround(
             GameTestHelper helper) {
         SwarmRuntimeGameTests.TestPlayerHandle handle =
