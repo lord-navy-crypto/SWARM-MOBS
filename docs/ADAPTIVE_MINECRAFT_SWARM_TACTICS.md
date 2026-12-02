@@ -227,3 +227,7 @@ A `PathNavigation.moveTo` acceptance is no longer treated as proof that a route 
 ### Directional movement-progress detection
 
 The no-progress watchdog now compares net reduction in distance to the same sampled destination, not just raw displacement. If a native partial path has ended and the mob is sliding along an obstacle without getting closer, that is classified as a stall. Lateral movement while a native path is still active is not by itself a failure. Destination shifts larger than 1.5 blocks reset the sample so a changing plan is not mistaken for a blocked route.
+
+### Isolated execution evidence acceptance
+
+The native accepted-route stall fixture now isolates the movement goal on a real stationary Zombie with a genuine native accepted path and an ordinary-height waypoint, and checks the exact `NAVIGATION_STALLED` cause at that cell. It deliberately does not claim autonomous flank reassignment: a separate server test exercises the role planner after two seeded failure observations. A feasible vertical path probe clears only path-query rejection evidence; only physical arrival clears all causes. Directional progress uses the same sampled waypoint at both ends of the observation window. The focused workflow also explicitly includes the directional-progress unit tests.

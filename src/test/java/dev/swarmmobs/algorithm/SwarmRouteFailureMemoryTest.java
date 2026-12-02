@@ -126,4 +126,17 @@ class SwarmRouteFailureMemoryTest {
         assertFalse(memory.shouldAvoid(A, 361, 2, 1000));
         assertEquals(0, memory.failureCount(A, 361));
     }
+    @Test void feasibleProbeCannotErasePhysicalStallOrCommandRejection() {
+        var memory = new SwarmRouteFailureMemory();
+        for (long tick : new long[]{100, 120}) {
+            memory.reportFailure(SwarmRouteFailureCause.PATH_EVIDENCE_REJECTED, A, tick);
+            memory.reportFailure(SwarmRouteFailureCause.NAVIGATION_COMMAND_REJECTED, A, tick);
+            memory.reportFailure(SwarmRouteFailureCause.NAVIGATION_STALLED, A, tick);
+        }
+        memory.reportPathEvidenceAccepted(A);
+        assertFalse(memory.shouldAvoid(SwarmRouteFailureCause.PATH_EVIDENCE_REJECTED, A, 121, 2, 140));
+        assertTrue(memory.shouldAvoid(SwarmRouteFailureCause.NAVIGATION_COMMAND_REJECTED, A, 121, 2, 140));
+        assertTrue(memory.shouldAvoid(SwarmRouteFailureCause.NAVIGATION_STALLED, A, 121, 2, 140));
+    }
+
 }

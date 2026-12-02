@@ -349,8 +349,7 @@ public final class SwarmCooperationGameTests {
             }
 
             Vec3 target = helper.absoluteVec(new Vec3(2.5, 1.5, 0.5));
-            player.setPos(target.x,
-                    helper.getLevel().getMaxBuildHeight() + 256.0, target.z);
+            player.setPos(target.x, target.y, target.z);
             player.setNoGravity(true);
             player.setInvulnerable(true);
 
@@ -725,134 +724,106 @@ public final class SwarmCooperationGameTests {
     @GameTest(batch = "swarm_focused_zombie_stall_recovery",
             templateNamespace = SwarmMobs.MOD_ID,
             template = TEMPLATE,
-            timeoutTicks = 90)
-    public static void nativeNavigationStallTriggersZombieFlankRecovery(
-            GameTestHelper helper) {
-        SwarmRuntimeGameTests.TestPlayerHandle handle =
-                SwarmRuntimeGameTests.createTickingTestPlayer(helper, GameType.SURVIVAL);
+            timeoutTicks = 60)
+    public static void nativeAcceptedRouteWithoutMovementRecordsStall(GameTestHelper helper) {
+        var handle = SwarmRuntimeGameTests.createTickingTestPlayer(helper, GameType.SURVIVAL);
         var player = handle.player();
         boolean previousEnabled = SwarmConfig.ENABLED.get();
-        boolean previousDivision = SwarmConfig.DIVISION_OF_LABOR_ENABLED.get();
-        int previousPlanInterval = SwarmConfig.PLAN_INTERVAL_TICKS.get();
-        int previousRoleHold = SwarmConfig.ROLE_HYSTERESIS_TICKS.get();
-        int previousSpecializationHold = SwarmConfig.SPECIALIZATION_MIN_HOLD_TICKS.get();
-        int previousCandidateHold = SwarmConfig.SPECIALIZATION_CANDIDATE_HYSTERESIS_TICKS.get();
-        int previousStuckWindow = SwarmConfig.NAV_STUCK_WINDOW_TICKS.get();
-        int previousRecoveryDuration = SwarmConfig.NAV_RECOVERY_DURATION_TICKS.get();
         boolean previousAvoidance = SwarmConfig.NAV_OBSTACLE_AVOIDANCE_ENABLED.get();
+        int previousWindow = SwarmConfig.NAV_STUCK_WINDOW_TICKS.get();
         Runnable restore = () -> {
             SwarmConfig.ENABLED.set(previousEnabled);
-            SwarmConfig.DIVISION_OF_LABOR_ENABLED.set(previousDivision);
-            SwarmConfig.PLAN_INTERVAL_TICKS.set(previousPlanInterval);
-            SwarmConfig.ROLE_HYSTERESIS_TICKS.set(previousRoleHold);
-            SwarmConfig.SPECIALIZATION_MIN_HOLD_TICKS.set(previousSpecializationHold);
-            SwarmConfig.SPECIALIZATION_CANDIDATE_HYSTERESIS_TICKS.set(previousCandidateHold);
-            SwarmConfig.NAV_STUCK_WINDOW_TICKS.set(previousStuckWindow);
-            SwarmConfig.NAV_RECOVERY_DURATION_TICKS.set(previousRecoveryDuration);
             SwarmConfig.NAV_OBSTACLE_AVOIDANCE_ENABLED.set(previousAvoidance);
+            SwarmConfig.NAV_STUCK_WINDOW_TICKS.set(previousWindow);
             handle.close();
         };
-
         try {
             SwarmConfig.ENABLED.set(true);
-            SwarmConfig.DIVISION_OF_LABOR_ENABLED.set(true);
-            SwarmConfig.PLAN_INTERVAL_TICKS.set(1);
-            SwarmConfig.ROLE_HYSTERESIS_TICKS.set(0);
-            SwarmConfig.SPECIALIZATION_MIN_HOLD_TICKS.set(200);
-            SwarmConfig.SPECIALIZATION_CANDIDATE_HYSTERESIS_TICKS.set(200);
-            SwarmConfig.NAV_STUCK_WINDOW_TICKS.set(12);
-            SwarmConfig.NAV_RECOVERY_DURATION_TICKS.set(6);
             SwarmConfig.NAV_OBSTACLE_AVOIDANCE_ENABLED.set(false);
-
-            // A one-block cage allows the native navigator to accept a
-            // partial path toward the player, but the mob cannot make the
-            // configured minimum progress or side-step out of the enclosure.
-            for (int x = 1; x <= 3; x++) {
-                for (int z = 1; z <= 3; z++) {
+            SwarmConfig.NAV_STUCK_WINDOW_TICKS.set(12);
+            for (int x = 0; x <= 4; x++) {
+                for (int z = 0; z <= 4; z++) {
                     helper.setBlock(new BlockPos(x, 0, z), Blocks.STONE);
                 }
             }
-            // A sealed stone enclosure blocks native ground navigation.
-            // The target is elevated above the world so the sightline clears
-            // the walls and the encounter remains in direct-observation mode.
-            for (int y = 1; y <= 3; y++) {
-                for (int edge = 1; edge <= 3; edge++) {
-                    helper.setBlock(new BlockPos(edge, y, 1), Blocks.STONE);
-                    helper.setBlock(new BlockPos(edge, y, 3), Blocks.STONE);
-                    helper.setBlock(new BlockPos(1, y, edge), Blocks.STONE);
-                    helper.setBlock(new BlockPos(3, y, edge), Blocks.STONE);
-                }
-            }
-
-            Vec3 target = helper.absoluteVec(new Vec3(14.5, 1.5, 2.5));
+            Vec3 target = helper.absoluteVec(new Vec3(4.5, 1.0, 2.5));
             player.setPos(target.x, target.y, target.z);
             player.setNoGravity(true);
             player.setInvulnerable(true);
-
-            Zombie zombie = helper.spawn(EntityType.ZOMBIE, new BlockPos(2, 1, 2));
+            Zombie zombie = helper.spawn(EntityType.ZOMBIE, new BlockPos(0, 1, 2));
             zombie.setInvulnerable(true);
-            zombie.setTarget(player);
-            if (!zombie.hasLineOfSight(player)) {
-                helper.fail("Fence fixture must preserve direct target visibility");
-                restore.run();
+            // Controlled stationary fixture: real navigator, zero movement
+            // speed, and a stable ordinary-height waypoint. No failure counters
+            // or synthetic path results are injected.
+            var speed = zombie.getAttribute(Attributes.MOVEMENT_SPEED);
+            if (speed == null) {
+                helper.fail("Missing native Zombie movement attribute");
                 return;
             }
-            SwarmAgentState state = zombie.getData(SwarmAttachments.AGENT_STATE.get());
-            state.bindTacticalTarget(player.getUUID());
-            state.rememberTarget(player.getUUID(), helper.getTick(), true);
-            long now = helper.getLevel().getGameTime();
-            state.stabilizeSpecialization(SwarmTaskType.FLANK,
-                    SwarmSpecialization.FLANKER_LEFT, now, 0, 0);
-            state.stabilizeRole(SwarmRole.FLANK_LEFT, now, 0);
-            state.updateLocalPlan(0, 0, SwarmRole.FLANK_LEFT,
-                    player.getX(), player.getZ(), 0.0, 0.0);
-
-            SwarmApproachGoal goal = zombie.goalSelector.getAvailableGoals().stream()
-                    .map(wrapped -> wrapped.getGoal())
-                    .filter(SwarmApproachGoal.class::isInstance)
-                    .map(SwarmApproachGoal.class::cast)
-                    .findFirst()
-                    .orElse(null);
-            if (goal == null || !goal.canUse()) {
-                helper.fail("Sealed-cage fixture did not activate SwarmApproachGoal");
-                restore.run();
-                return;
-            }
-            // Keep the real SwarmApproachGoal active but remove competing
-            // vanilla movement goals. The entity and PathNavigation still tick.
+            speed.setBaseValue(0.0);
             zombie.goalSelector.getAvailableGoals().stream()
-                    .map(wrapped -> wrapped.getGoal())
-                    .filter(other -> other != goal)
-                    .toList()
+                    .map(wrapped -> wrapped.getGoal()).toList()
                     .forEach(zombie.goalSelector::removeGoal);
-
-            helper.runAfterDelay(70, () -> {
+            zombie.targetSelector.getAvailableGoals().stream()
+                    .map(wrapped -> wrapped.getGoal()).toList()
+                    .forEach(zombie.targetSelector::removeGoal);
+            var state = zombie.getData(SwarmAttachments.AGENT_STATE.get());
+            SwarmApproachGoal goal = new SwarmApproachGoal(zombie);
+            Runnable maintainPlan = () -> {
+                zombie.setTarget(player);
+                state.bindTacticalTarget(player.getUUID());
+                state.rememberTarget(new dev.swarmmobs.algorithm.TargetObservation(
+                        player.getUUID(), helper.getLevel().getGameTime(),
+                        player.getX(), player.getY(), player.getZ(), 0.0, 1.0), true);
+                state.updateLocalPlan(0, 0, SwarmRole.FLANK_LEFT,
+                        target.x, target.z, 0.0, 0.0);
+            };
+            helper.runAfterDelay(3, () -> {
                 try {
-                    long tick = helper.getLevel().getGameTime();
-                    if (!state.assaultFlankRecoveryAttempted()) {
-                        helper.fail("A real navigation stall did not trigger the first Zombie flank recovery; "
-                                + "rejections=" + state.navigationCommandRejections()
-                                + ", role=" + state.role());
+                    maintainPlan.run();
+                    BlockPos cell = BlockPos.containing(target.x, zombie.getY(), target.z);
+                    long before = state.waypointExecution().acceptedCommands();
+                    goal.start();
+                    if (state.waypointExecution().acceptedCommands() <= before) {
+                        helper.fail("Stationary fixture must first accept a genuine native path");
                         return;
                     }
-                    if (SwarmRouteFailureRegistry.size(helper.getLevel(),
-                            SwarmAgentArchetype.ASSAULT, tick) == 0) {
-                        helper.fail("Native navigation failure was not retained in species route memory");
-                        return;
-                    }
-                    SwarmRole recoveredRole = state.activeAssaultRecoveryRole(tick);
-                    if ((state.role() != SwarmRole.FLANK_RIGHT
-                            && state.role() != SwarmRole.REAR_PRESSURE)
-                            || (recoveredRole != SwarmRole.FLANK_RIGHT
-                                && recoveredRole != SwarmRole.REAR_PRESSURE)) {
-                        helper.fail("Failed flank did not recover through the alternate side: role="
-                                + state.role() + ", recoveryLease=" + recoveredRole
-                                + ", rejections=" + state.navigationCommandRejections());
-                        return;
-                    }
-                    helper.succeed();
-                } finally {
+                    Runnable sample = new Runnable() {
+                        private int samples;
+                        @Override public void run() {
+                            try {
+                                maintainPlan.run();
+                                goal.tick();
+                                long tick = helper.getLevel().getGameTime();
+                                int stalls = SwarmRouteFailureRegistry.failureCount(helper.getLevel(),
+                                        SwarmAgentArchetype.ASSAULT,
+                                        SwarmRouteFailureCause.NAVIGATION_STALLED, cell, tick);
+                                if (stalls > 0) {
+                                    goal.stop();
+                                    restore.run();
+                                    helper.succeed();
+                                    return;
+                                }
+                                if (++samples >= 30) {
+                                    helper.fail("No physical stall recorded for accepted stationary route; accepted="
+                                            + state.waypointExecution().acceptedCommands()
+                                            + ", rejections=" + state.navigationCommandRejections()
+                                            + ", recoveryAttempts=" + state.recoveryPlanningAttempts());
+                                    return;
+                                }
+                                helper.runAfterDelay(1, this);
+                            } catch (RuntimeException | Error exception) {
+                                goal.stop();
+                                restore.run();
+                                throw exception;
+                            }
+                        }
+                    };
+                    helper.runAfterDelay(1, sample);
+                } catch (RuntimeException | Error exception) {
+                    goal.stop();
                     restore.run();
+                    throw exception;
                 }
             });
         } catch (RuntimeException | Error exception) {

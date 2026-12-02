@@ -63,6 +63,11 @@ public final class SwarmRouteFailureMemory {
         failures.remove(new Key(positionKey, SwarmRouteFailureCause.NAVIGATION_COMMAND_REJECTED));
     }
 
+    /** A feasible probe clears only earlier path-query rejection evidence. */
+    public void reportPathEvidenceAccepted(long positionKey) {
+        failures.remove(new Key(positionKey, SwarmRouteFailureCause.PATH_EVIDENCE_REJECTED));
+    }
+
     /** A physically reached waypoint clears every failure source for this cell. */
     public void reportSuccess(long positionKey) {
         for (SwarmRouteFailureCause cause : CAUSES) failures.remove(new Key(positionKey, cause));

@@ -885,7 +885,7 @@ public final class SwarmApproachGoal extends Goal {
                     verticalSelectedIndex = i;
                     verticalFallbackY = candidate.y();
                     verticalFallbackScore = score;
-                    SwarmRouteFailureRegistry.reportSuccess(level,
+                    SwarmRouteFailureRegistry.reportPathEvidenceAccepted(level,
                             SwarmAgentProfiles.profile(mob).archetype(), candidate.position());
                     break;
                 }
@@ -1285,7 +1285,9 @@ public final class SwarmApproachGoal extends Goal {
         double sampleRemaining = Math.hypot(
                 progressSampleDestinationX - progressSampleX,
                 progressSampleDestinationZ - progressSampleZ);
-        double progressTowardDestination = sampleRemaining - remaining;
+        double progressTowardDestination = sampleRemaining - Math.hypot(
+                progressSampleDestinationX - mob.getX(),
+                progressSampleDestinationZ - mob.getZ());
         boolean stalled = SwarmNavigationProgressPolicy.isStalled(
                 moved,
                 progressTowardDestination,

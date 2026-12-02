@@ -21,6 +21,16 @@ public final class SwarmRouteFailureRegistry {
         memory(level).reportCommandAccepted(archetype, position.asLong());
     }
 
+    public static void reportPathEvidenceAccepted(ServerLevel level,
+            SwarmAgentArchetype archetype, BlockPos position) {
+        memory(level).reportPathEvidenceAccepted(archetype, position.asLong());
+    }
+
+    public static int failureCount(ServerLevel level, SwarmAgentArchetype archetype,
+            SwarmRouteFailureCause cause, BlockPos position, long now) {
+        return memory(level).failureCount(archetype, cause, position.asLong(), now);
+    }
+
     /** Call only after the entity physically reaches the accepted waypoint. */
     public static void reportSuccess(ServerLevel level, SwarmAgentArchetype archetype,
             BlockPos position) {
