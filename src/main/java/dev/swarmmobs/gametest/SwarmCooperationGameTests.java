@@ -196,6 +196,9 @@ public final class SwarmCooperationGameTests {
             timeoutTicks = 90)
     public static void twentyMixedMobsBuildOneSurroundPlanWithinNeighborBudget(
             GameTestHelper helper) {
+        SwarmRuntimeGameTests.TestPlayerHandle handle =
+                SwarmRuntimeGameTests.createTickingTestPlayer(helper, GameType.SURVIVAL);
+        var player = handle.player();
         boolean previousEnabled = SwarmConfig.ENABLED.get();
         boolean previousDivision = SwarmConfig.DIVISION_OF_LABOR_ENABLED.get();
         int previousPatternHold = SwarmConfig.TACTICAL_PATTERN_HYSTERESIS_TICKS.get();
@@ -203,6 +206,7 @@ public final class SwarmCooperationGameTests {
             SwarmConfig.ENABLED.set(previousEnabled);
             SwarmConfig.DIVISION_OF_LABOR_ENABLED.set(previousDivision);
             SwarmConfig.TACTICAL_PATTERN_HYSTERESIS_TICKS.set(previousPatternHold);
+            handle.close();
         };
 
         try {
@@ -216,7 +220,6 @@ public final class SwarmCooperationGameTests {
                 }
             }
 
-            var player = helper.makeMockPlayer(GameType.SURVIVAL);
             Vec3 target = helper.absoluteVec(new Vec3(7.5, 1.0, 2.5));
             player.setPos(target.x, target.y, target.z);
             player.setNoGravity(true);

@@ -2501,7 +2501,7 @@ public final class SwarmRuntimeGameTests {
                 .set(mobGriefing, server);
     }
 
-    private static TestPlayerHandle createTickingTestPlayer(GameTestHelper helper, GameType gameType) {
+    static TestPlayerHandle createTickingTestPlayer(GameTestHelper helper, GameType gameType) {
         var level = helper.getLevel();
         var server = level.getServer();
         // Multiple fake players must have different names to avoid player
@@ -2542,8 +2542,8 @@ public final class SwarmRuntimeGameTests {
         return new TestPlayerHandle(player, connection);
     }
 
-    private record TestPlayerHandle(ServerPlayer player, Connection connection) {
-        private void close() {
+    record TestPlayerHandle(ServerPlayer player, Connection connection) {
+        void close() {
             if (player.connection != null) {
                 player.connection.disconnect(net.minecraft.network.chat.Component.literal("Swarm GameTest complete"));
             }
