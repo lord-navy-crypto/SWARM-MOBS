@@ -133,3 +133,14 @@ evidence. Each partition retains the existing short expiry, repeated-failure
 threshold and bounded 2,048-entry memory; the total ceiling is 8,192 entries
 per loaded server level. This changes route-memory scope only, not vanilla
 navigation, attack behavior or path-query budgets.
+
+### Route-failure-aware flank replacement
+
+A flank is no longer counted as covered merely because a Spider still carries
+the FLANK_LEFT or FLANK_RIGHT label. Two consecutive rejected Minecraft PLAN
+commands for the same role within 80 ticks mark that member's current flank
+as temporarily unavailable. Nearby same-target assault members use the
+existing deterministic UUID-ranked coverage rule to fill the vacancy. One
+rejection is insufficient, a successful PLAN clears the streak, and target
+or movement-episode changes clear the role-specific feedback. This adds no
+entity scans and does not change target selection or vanilla attack handoffs.

@@ -17,7 +17,12 @@ import java.util.UUID;
  */
 public final class SwarmLocalRoleCoveragePolicy {
     public record Member(UUID id, SwarmAgentArchetype archetype,
-                         SwarmRole role, SwarmTaskType task) {}
+                         SwarmRole role, SwarmTaskType task, boolean routeFailed) {
+        public Member(UUID id, SwarmAgentArchetype archetype,
+                SwarmRole role, SwarmTaskType task) {
+            this(id, archetype, role, task, false);
+        }
+    }
 
     public record Coverage(SwarmRole role, boolean fillingMissingFlank,
                            boolean frontAnchor, int availableAssaults) {}
@@ -41,7 +46,8 @@ public final class SwarmLocalRoleCoveragePolicy {
         for (Member member : nearby) {
             if (member == null || member.id() == null
                     || member.id().equals(selfId)) continue;
-            if (member.archetype() == SwarmAgentArchetype.FLANKER) {
+            if (member.archetype() == SwarmAgentArchetype.FLANKER
+                    && !member.routeFailed()) {
                 if (member.role() == SwarmRole.FLANK_LEFT) leftCovered = true;
                 if (member.role() == SwarmRole.FLANK_RIGHT) rightCovered = true;
             } else if (member.archetype() == SwarmAgentArchetype.ASSAULT

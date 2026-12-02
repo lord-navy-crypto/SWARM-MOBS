@@ -523,7 +523,9 @@ public final class SwarmMobEvents {
                             SwarmAttachments.AGENT_STATE.get());
                     return new SwarmLocalRoleCoveragePolicy.Member(
                             peer.getUUID(), SwarmAgentProfiles.profile(peer).archetype(),
-                            peerState.role(), peerState.currentTask());
+                            peerState.role(), peerState.currentTask(),
+                            peerState.hasRecentNavigationPathFailure(
+                                    peerState.role(), gameTick, 80L));
                 }).toList(),
                 SwarmConfig.DIVISION_OF_LABOR_ENABLED.get()
                         && !searchMode && squadCombat && confidence >= 0.65);

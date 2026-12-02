@@ -323,6 +323,7 @@ public final class SwarmApproachGoal extends Goal {
             SwarmPathBudgetRegistry.cancel(level, mob);
         }
         state.clearNavigationTelemetry();
+        state.clearRecentNavigationPathFailure();
         resetProgressSample();
         resetOptionalProgressSample();
     }
@@ -602,6 +603,9 @@ public final class SwarmApproachGoal extends Goal {
             lastRejectedY = navigationY;
             lastRejectedZ = navigationZ;
             state.recordNavigationCommandRejection();
+            if (navigationMode == SwarmNavigationMode.PLAN) {
+                state.recordNavigationPathFailure(now, state.role());
+            }
             if (state.rangedSpacingActive()) {
                 state.failRangedSpacingForRejectedPath(now);
             } else if (mob instanceof Zombie && state.shortZombieFlankActive()) {
@@ -623,6 +627,9 @@ public final class SwarmApproachGoal extends Goal {
             SwarmRouteFailureRegistry.reportSuccess(acceptedLevel,
                     SwarmAgentProfiles.profile(mob).archetype(),
                     BlockPos.containing(navigationX, navigationY, navigationZ));
+        }
+        if (navigationMode == SwarmNavigationMode.PLAN) {
+            state.clearRecentNavigationPathFailure();
         }
         commandIssued = true;
         lastCommandTick = now;

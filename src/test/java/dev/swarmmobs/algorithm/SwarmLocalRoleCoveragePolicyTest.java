@@ -21,8 +21,13 @@ class SwarmLocalRoleCoveragePolicyTest {
     }
 
     private static SwarmLocalRoleCoveragePolicy.Member spider(SwarmRole role) {
+        return spider(role, false);
+    }
+
+    private static SwarmLocalRoleCoveragePolicy.Member spider(
+            SwarmRole role, boolean routeFailed) {
         return new SwarmLocalRoleCoveragePolicy.Member(SPIDER,
-                SwarmAgentArchetype.FLANKER,role,SwarmTaskType.FLANK);
+                SwarmAgentArchetype.FLANKER, role, SwarmTaskType.FLANK, routeFailed);
     }
 
     private static SwarmLocalRoleCoveragePolicy.Coverage pick(UUID id,
@@ -52,6 +57,22 @@ class SwarmLocalRoleCoveragePolicyTest {
         assertEquals(SwarmRole.CHASER,pick(FRONT,
                 List.of(zombie(LEFT_FILL),zombie(RIGHT_FILL),
                         spider(SwarmRole.FLANK_LEFT))).role());
+    }
+
+    @Test void repeatedlyRejectedSpiderFlankIsTreatedAsVacant() {
+        var group = List.of(zombie(FRONT), zombie(RIGHT_FILL),
+                spider(SwarmRole.FLANK_LEFT, true));
+        var replacement = pick(LEFT_FILL, group);
+        assertEquals(SwarmRole.FLANK_LEFT, replacement.role());
+        assertTrue(replacement.fillingMissingFlank());
+    }
+
+    @Test void healthySpiderStillCountsAsRealFlankCoverage() {
+        var group = List.of(zombie(FRONT), zombie(RIGHT_FILL),
+                spider(SwarmRole.FLANK_LEFT, false));
+        var replacement = pick(LEFT_FILL, group);
+        assertEquals(SwarmRole.FLANK_RIGHT, replacement.role());
+        assertTrue(replacement.fillingMissingFlank());
     }
 
     @Test void oneObservedSpiderOnRightLeadsOnlyToLeftSideReplacement() {

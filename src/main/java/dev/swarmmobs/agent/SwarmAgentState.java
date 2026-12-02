@@ -117,6 +117,10 @@ public final class SwarmAgentState {
     // Number of active movement episodes invalidated by changed game context.
     private long navigationEpisodeResets;
     private long navigationCommandRejections;
+    // A role-specific recent failure streak feeds decentralized flank replacement.
+    private long navigationPathFailureTick = Long.MIN_VALUE;
+    private SwarmRole navigationPathFailureRole;
+    private int navigationPathFailureStreak;
     private long skeletonPathRejectFallbacks;
     private long zombiePathRejectFallbacks;
     private SwarmPlannerContext plannerContext = SwarmPlannerContext.NONE;
@@ -184,6 +188,7 @@ public final class SwarmAgentState {
             return false;
         }
         tacticalAssignmentTarget = selectedTarget;
+        clearRecentNavigationPathFailure();
         resetSupportPositionState();
         tacticalPattern = "STANDARD";
         tacticalHysteresisState = SwarmTacticalHysteresisPolicy.State.empty();
@@ -889,6 +894,41 @@ public final class SwarmAgentState {
 
     public void recordNavigationCommandRejection() {
         navigationCommandRejections++;
+    }
+
+    /**
+     * Keep only a short role-specific streak of actual rejected PLAN commands.
+     * A single transient rejection is not enough to change squad assignments.
+     */
+    public void recordNavigationPathFailure(long tick, SwarmRole failedRole) {
+        if (tick < 0 || failedRole == null) return;
+        if (navigationPathFailureRole == failedRole
+                && navigationPathFailureTick != Long.MIN_VALUE
+                && tick >= navigationPathFailureTick
+                && tick - navigationPathFailureTick <= 80L) {
+            navigationPathFailureStreak = Math.min(8, navigationPathFailureStreak + 1);
+        } else {
+            navigationPathFailureStreak = 1;
+        }
+        navigationPathFailureTick = tick;
+        navigationPathFailureRole = failedRole;
+    }
+
+    /** A newly accepted tactical PLAN proves the current role route can proceed. */
+    public void clearRecentNavigationPathFailure() {
+        navigationPathFailureTick = Long.MIN_VALUE;
+        navigationPathFailureRole = null;
+        navigationPathFailureStreak = 0;
+    }
+
+    public boolean hasRecentNavigationPathFailure(
+            SwarmRole role, long tick, long memoryTicks) {
+        return role != null && tick >= 0 && memoryTicks > 0
+                && navigationPathFailureRole == role
+                && navigationPathFailureStreak >= 2
+                && navigationPathFailureTick != Long.MIN_VALUE
+                && tick >= navigationPathFailureTick
+                && tick - navigationPathFailureTick < memoryTicks;
     }
 
     public long skeletonPathRejectFallbacks() {
