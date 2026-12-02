@@ -1289,6 +1289,7 @@ public final class SwarmApproachGoal extends Goal {
                 moved,
                 progressTowardDestination,
                 mob.getNavigation().isDone(),
+                remaining,
                 SwarmConfig.NAV_STUCK_MIN_PROGRESS.get(),
                 Math.max(1.5, SwarmConfig.NAV_STUCK_MIN_PROGRESS.get() * 2.0));
         if (stalled) {

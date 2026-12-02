@@ -7,11 +7,14 @@ package dev.swarmmobs.algorithm;
  */
 public final class SwarmNavigationProgressPolicy {
     public static boolean isStalled(double displacement, double progressTowardDestination,
-            boolean nativePathDone, double minimumProgress, double minimumRemaining) {
+            boolean nativePathDone, double remainingDistance,
+            double minimumProgress, double minimumRemaining) {
         if (!Double.isFinite(displacement)
                 || !Double.isFinite(progressTowardDestination)
+                || !Double.isFinite(remainingDistance)
                 || !Double.isFinite(minimumProgress)
-                || !Double.isFinite(minimumRemaining)) {
+                || !Double.isFinite(minimumRemaining)
+                || remainingDistance <= Math.max(0.0, minimumRemaining)) {
             return false;
         }
         if (displacement < Math.max(0.0, minimumProgress)) return true;
