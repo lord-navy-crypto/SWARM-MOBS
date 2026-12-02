@@ -228,3 +228,19 @@ UUID cache is bounded to 4,096 active observations; a cache eviction may permit 
 repeated observation, and short trips between 100-tick samples may be missed.
 This remains evidence of nectar collection, not proof of hive delivery. Vanilla
 pollination, honey delivery, movement and inventory remain authoritative.
+
+## Opt-in honeycomb production
+
+`beeHoneycombProductionEnabled = true` enables a small vanilla-item production
+recipe. A full-honey hive below occupant capacity may spend four honey levels
+for one physical honeycomb item, keeping one level. A full-occupancy hive
+reserves its honey for expansion if growth is enabled; it does not fall through
+to production if its construction site is blocked. Empty/partly occupied hives
+can produce only when an external living Bee with that loaded home reaches the
+existing 400-tick hive cycle. Growth and production share the same claim gate.
+The existing nearby-player, mobGriefing, fire and optional shelter gates remain.
+An obstructed entrance or nearby uncollected honeycomb defers production. Debit
+precedes item spawn; a rejected spawn attempts to restore the original state
+only if the hive still has the debited state. No new item or persistent virtual
+inventory is introduced. This is an experimental game recipe, not a simulation
+of real honeybee metabolism. Runtime verification is required before release.

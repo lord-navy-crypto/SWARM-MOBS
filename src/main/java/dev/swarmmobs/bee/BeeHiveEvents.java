@@ -9,6 +9,9 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.entity.animal.Bee;
 import net.minecraft.world.entity.monster.Monster;
 import net.minecraft.world.level.GameRules;
@@ -37,7 +40,8 @@ public final class BeeHiveEvents {
                 || !(bee.level() instanceof ServerLevel level)
                 || !bee.isAlive()
                 || !SwarmConfig.ENABLED.get()
-                || !SwarmConfig.BEE_CONNECTED_HIVE_GROWTH_ENABLED.get()
+                || (!SwarmConfig.BEE_CONNECTED_HIVE_GROWTH_ENABLED.get()
+                    && !SwarmConfig.BEE_HONEYCOMB_PRODUCTION_ENABLED.get())
                 || !level.getGameRules().getBoolean(GameRules.RULE_MOBGRIEFING)) return;
 
         BlockPos home = bee.getHivePos();
@@ -62,15 +66,23 @@ public final class BeeHiveEvents {
                         .active(home.asLong(), level.getGameTime(),
                                 BeeColonyEvents.ALARM_HOLD_TICKS).isPresent()) return;
         if (!(level.getBlockEntity(home) instanceof BeehiveBlockEntity hive)
-                || !BeeHiveGrowthPolicy.canGrowVanilla(
-                        hive.getOccupantCount(), BeehiveBlockEntity.MAX_OCCUPANTS,
-                        parentState.getValue(BeehiveBlock.HONEY_LEVEL),
-                        BeehiveBlock.MAX_HONEY_LEVELS, !hive.isFireNearby(),
-                        true)) return;
+                || hive.isFireNearby()) return;
+        int honey = parentState.getValue(BeehiveBlock.HONEY_LEVEL);
+        if (honey != BeehiveBlock.MAX_HONEY_LEVELS) return;
+        var action = BeeProductionPolicy.choose(
+                SwarmConfig.BEE_CONNECTED_HIVE_GROWTH_ENABLED.get(),
+                SwarmConfig.BEE_HONEYCOMB_PRODUCTION_ENABLED.get(),
+                hive.getOccupantCount(), BeehiveBlockEntity.MAX_OCCUPANTS,
+                honey, BeehiveBlock.MAX_HONEY_LEVELS);
+        if (action == BeeProductionPolicy.Action.NONE) return;
 
         BeeHiveGrowthMemory growthMemory = GROWTH_MEMORY.computeIfAbsent(
                 level, unused -> new BeeHiveGrowthMemory());
         if (!growthMemory.claim(home.asLong(), level.getGameTime())) return;
+        if (action == BeeProductionPolicy.Action.HONEYCOMB) {
+            tryProduceHoneycomb(level, home, parentState);
+            return;
+        }
 
         var kind = natural ? ColonyPhysicalGrowth.Kind.BEE_NEST
                 : ColonyPhysicalGrowth.Kind.BEEHIVE;
@@ -114,6 +126,26 @@ public final class BeeHiveEvents {
             // inside the original hive and are not teleported.
             bee.setHivePos(site);
             return;
+        }
+    }
+
+    private static void tryProduceHoneycomb(ServerLevel level, BlockPos home,
+            net.minecraft.world.level.block.state.BlockState original) {
+        BlockPos output = home.relative(original.getValue(BeehiveBlock.FACING));
+        if (!isOpenEntrance(level, output)) return;
+        // An uncollected output blocks a new batch. No remote storage or chunk tickets.
+        if (!level.getEntitiesOfClass(ItemEntity.class, new AABB(output).inflate(1.0),
+                item -> item.isAlive() && item.getItem().is(Items.HONEYCOMB)).isEmpty()) return;
+        if (!level.getBlockState(home).equals(original)) return;
+        var debited = original.setValue(BeehiveBlock.HONEY_LEVEL,
+                BeeProductionPolicy.RETAINED_HONEY);
+        if (!level.setBlock(home, debited, net.minecraft.world.level.block.Block.UPDATE_ALL))
+            return;
+        var product = new ItemEntity(level, output.getX() + .5, output.getY() + .25,
+                output.getZ() + .5, new ItemStack(Items.HONEYCOMB, 1));
+        if (!level.addFreshEntity(product) && level.getBlockState(home).equals(debited)) {
+            // Never overwrite a different block placed by another mod.
+            level.setBlock(home, original, net.minecraft.world.level.block.Block.UPDATE_ALL);
         }
     }
 
