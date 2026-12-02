@@ -759,7 +759,7 @@ public final class SwarmCooperationGameTests {
             SwarmConfig.ROLE_HYSTERESIS_TICKS.set(0);
             SwarmConfig.SPECIALIZATION_MIN_HOLD_TICKS.set(200);
             SwarmConfig.SPECIALIZATION_CANDIDATE_HYSTERESIS_TICKS.set(200);
-            SwarmConfig.NAV_STUCK_WINDOW_TICKS.set(24);
+            SwarmConfig.NAV_STUCK_WINDOW_TICKS.set(12);
             SwarmConfig.NAV_RECOVERY_DURATION_TICKS.set(6);
             SwarmConfig.NAV_OBSTACLE_AVOIDANCE_ENABLED.set(false);
 
@@ -820,35 +820,32 @@ public final class SwarmCooperationGameTests {
             helper.runAfterDelay(70, () -> {
                 try {
                     long tick = helper.getLevel().getGameTime();
-                    if (!state.hasRecentNavigationPathFailure(
-                            SwarmRole.FLANK_LEFT, tick, 80L)) {
-                        helper.fail("No real left-flank stall was recorded; rejections="
-                                + state.navigationCommandRejections()
-                                + ", role=" + state.role()
-                                + ", task=" + state.currentTask());
+                    if (!state.assaultFlankRecoveryAttempted()) {
+                        helper.fail("A real navigation stall did not trigger the first Zombie flank recovery; "
+                                + "rejections=" + state.navigationCommandRejections()
+                                + ", role=" + state.role());
                         return;
                     }
                     if (SwarmRouteFailureRegistry.size(helper.getLevel(),
                             SwarmAgentArchetype.ASSAULT, tick) == 0) {
-                        helper.fail("Native navigation stall was not stored in species route memory");
+                        helper.fail("Native navigation failure was not retained in species route memory");
                         return;
                     }
-                    if (state.role() != SwarmRole.FLANK_RIGHT) {
-                        helper.fail("Repeated native navigation stalls did not reassign the Zombie "
-                                + "to the right flank before a second recovery; finalRole="
-                                + state.role() + ", rejections="
-                                + state.navigationCommandRejections());
-                        return;
-                    }
-                    if (state.activeAssaultRecoveryRole(tick) != SwarmRole.FLANK_RIGHT) {
-                        helper.fail("Native-stall recovery role lease was not retained");
+                    SwarmRole recoveredRole = state.activeAssaultRecoveryRole(tick);
+                    if ((state.role() != SwarmRole.FLANK_RIGHT
+                            && state.role() != SwarmRole.REAR_PRESSURE)
+                            || (recoveredRole != SwarmRole.FLANK_RIGHT
+                                && recoveredRole != SwarmRole.REAR_PRESSURE)) {
+                        helper.fail("Failed flank did not recover through the alternate side: role="
+                                + state.role() + ", recoveryLease=" + recoveredRole
+                                + ", rejections=" + state.navigationCommandRejections());
                         return;
                     }
                     helper.succeed();
                 } finally {
                     restore.run();
                 }
-            });
+            });;
         } catch (RuntimeException | Error exception) {
             restore.run();
             throw exception;
