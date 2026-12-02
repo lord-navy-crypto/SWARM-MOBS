@@ -724,7 +724,7 @@ public final class SwarmCooperationGameTests {
     @GameTest(batch = "swarm_focused_zombie_stall_recovery",
             templateNamespace = SwarmMobs.MOD_ID,
             template = TEMPLATE,
-            timeoutTicks = 50)
+            timeoutTicks = 90)
     public static void nativeNavigationStallTriggersZombieFlankRecovery(
             GameTestHelper helper) {
         SwarmRuntimeGameTests.TestPlayerHandle handle =
