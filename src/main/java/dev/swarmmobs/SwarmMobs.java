@@ -2,6 +2,7 @@ package dev.swarmmobs;
 
 import dev.swarmmobs.bee.BeeHiveEvents;
 import dev.swarmmobs.herd.HerdEvents;
+import dev.swarmmobs.herd.HerdDefenseEvents;
 import dev.swarmmobs.bee.BeeColonyEvents;
 import dev.swarmmobs.bee.BeeFlowerEvents;
 import dev.swarmmobs.command.SwarmCommands;
@@ -39,6 +40,7 @@ public final class SwarmMobs {
 
         NeoForge.EVENT_BUS.addListener(SwarmMobEvents::onEntityJoin);
         NeoForge.EVENT_BUS.addListener(HerdEvents::onEntityJoin);
+        NeoForge.EVENT_BUS.addListener(HerdDefenseEvents::onDamage);
         NeoForge.EVENT_BUS.addListener(SwarmMobEvents::onEntityTick);
         NeoForge.EVENT_BUS.addListener(SwarmAiAutoUpdateService::onServerTick);
         NeoForge.EVENT_BUS.addListener(BeeHiveEvents::onEntityTick);

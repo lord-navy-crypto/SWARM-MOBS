@@ -259,3 +259,18 @@ weak keys to prevent duplicate installation on rejoining the same entity.
 The adapter is limited to passive livestock, not villagers or illagers.
 The new focused unit tests cover cadence and alert eligibility, not live
 navigation; dedicated GameTests remain necessary before enabling by default.
+
+## Optional livestock self-defense game mechanic
+
+`herdDefenseEnabled` defaults to false and is independent of herd alerts. Adult
+vanilla pigs, cows and sheep can return a small immediate vanilla mob damage
+hit to a living non-animal entity that just directly damaged them and remains
+within two blocks. No attack target is assigned, no pursuit, navigation,
+projectile response, ally recruitment or attack on another Animal is added.
+Creative/spectator players, dead animals, NoAI entities and babies are excluded.
+A 40-tick cooldown per animal is stored transiently with weak keys, and the
+cooldown is reserved before emitting damage to guard against re-entrant events.
+The response uses ordinary vanilla damage handling and can be rejected by game
+rules or immunity. This is a configurable fictional Minecraft mechanic, not a
+model of real animal behavior. Unit tests cover the pure eligibility policy;
+actual health changes require a dedicated runtime GameTest.
