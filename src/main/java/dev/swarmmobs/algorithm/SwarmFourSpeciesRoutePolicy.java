@@ -1,6 +1,7 @@
 package dev.swarmmobs.algorithm;
 
 import dev.swarmmobs.agent.SwarmAgentArchetype;
+import dev.swarmmobs.agent.SwarmRole;
 import dev.swarmmobs.algorithm.SwarmCombatPlanner.Vec2;
 import java.util.List;
 
@@ -47,9 +48,20 @@ public final class SwarmFourSpeciesRoutePolicy {
                 l < base || r < base);
     }
 
-    /** Return the original route when terrain or occupancy cannot improve. */
+    /** Compatibility overload for callers without an explicit tactical role. */
     public static Choice choose(Options o, boolean leftWorldSafe,
             boolean rightWorldSafe, int previousSide, int stableSlot) {
+        return choose(o, leftWorldSafe, rightWorldSafe, previousSide, stableSlot, null);
+    }
+
+    /**
+     * Return the original route when terrain or occupancy cannot improve.
+     * Role preference separates left/right flankers; prior lanes remain stable
+     * unless the other candidate is materially less crowded.
+     */
+    public static Choice choose(Options o, boolean leftWorldSafe,
+            boolean rightWorldSafe, int previousSide, int stableSlot,
+            SwarmRole role) {
         if (o == null) return new Choice(null, 0, false, 0, 0);
         Choice no = new Choice(o.original(), 0, false,
                 o.originalOccupancy(), o.originalOccupancy());
@@ -58,20 +70,19 @@ public final class SwarmFourSpeciesRoutePolicy {
         boolean right = rightWorldSafe && o.rightOccupancy() < o.originalOccupancy();
         if (!left && !right) return no;
         if (left && right) {
-            // Previous stable lane wins a one-peer tie. Do not oscillate
-            // between equally occupied candidates on every planner tick.
-            int preferred;
+            int preferred = preferredSide(role, stableSlot);
+            // Existing side memory wins a one-peer tie to avoid route jitter.
             if (previousSide > 0 && o.leftOccupancy() <= o.rightOccupancy() + 1) {
                 preferred = 1;
             } else if (previousSide < 0
                     && o.rightOccupancy() <= o.leftOccupancy() + 1) {
                 preferred = -1;
-            } else if (o.leftOccupancy() < o.rightOccupancy()) {
-                preferred = 1;
-            } else if (o.rightOccupancy() < o.leftOccupancy()) {
+            } else if (preferred > 0
+                    && o.leftOccupancy() > o.rightOccupancy() + 1) {
                 preferred = -1;
-            } else {
-                preferred = Math.floorMod(stableSlot, 2) == 0 ? 1 : -1;
+            } else if (preferred < 0
+                    && o.rightOccupancy() > o.leftOccupancy() + 1) {
+                preferred = 1;
             }
             return new Choice(preferred > 0 ? o.left() : o.right(),
                     preferred, true, o.originalOccupancy(),
@@ -80,6 +91,17 @@ public final class SwarmFourSpeciesRoutePolicy {
         return new Choice(left ? o.left() : o.right(),
                 left ? 1 : -1, true, o.originalOccupancy(),
                 left ? o.leftOccupancy() : o.rightOccupancy());
+    }
+
+    /** +1 means the left candidate; -1 means the right candidate. */
+    private static int preferredSide(SwarmRole role, int stableSlot) {
+        if (role == SwarmRole.FLANK_LEFT) return 1;
+        if (role == SwarmRole.FLANK_RIGHT) return -1;
+        boolean even = Math.floorMod(stableSlot, 2) == 0;
+        if (role == SwarmRole.REAR_PRESSURE || role == SwarmRole.RANGED_SUPPORT) {
+            return even ? -1 : 1;
+        }
+        return even ? 1 : -1;
     }
 
     private static int countNear(Vec2 point, List<Vec2> peers) {

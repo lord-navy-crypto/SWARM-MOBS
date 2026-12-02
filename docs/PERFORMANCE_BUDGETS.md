@@ -39,3 +39,10 @@ No CPU/TPS percentage improvement is claimed until an equivalent in-game profile
 - Candidate occupancy uses squared-distance comparisons; it does not allocate intermediate vectors or perform a square root per peer.
 - At most two already-loaded block locations are checked for the side-lane proposal. This does not add a Minecraft PathNavigation query or change the shared 96-query/tick evidence budget.
 - Keep Ranged Support and Creeper Breacher out of this optional diversion path; their existing firing/staging constraints remain authoritative.
+
+
+## Cross-species traffic snapshot
+
+- The route-spacing candidate scorer reuses the current same-target neighbor snapshot across Zombie, Spider, Skeleton, and Creeper movement.
+- Occupancy scoring remains a bounded pass over nearby peers and two side candidates; it adds no new entity enumeration or pathfinder query.
+- Role preferences are deterministic and use the existing stable formation slot and previous-side memory; no per-tick randomization or centralized coordinator is added.

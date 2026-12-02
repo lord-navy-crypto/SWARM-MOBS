@@ -1087,13 +1087,12 @@ public final class SwarmMobEvents {
                     && state.currentTask() != SwarmTaskType.ENGINEERING
                     && state.currentTask() != SwarmTaskType.MATERIAL
                     && Math.abs(mob.getY() - selection.player().getY()) <= 2.5) {
-                var trafficType = profile.archetype();
+                // Cross-species occupancy is important: a Zombie route must
+                // account for nearby Spiders and Creepers too, not only Zombies.
+                // The list is already restricted to this observed target squad;
+                // Skeleton firing-lane safety is checked independently below.
                 List<Vec2> nearbyTraffic = tacticalNeighbors.stream()
                         .filter(peer -> Math.abs(peer.getY() - mob.getY()) <= 2.0)
-                        .filter(peer -> trafficType
-                                == dev.swarmmobs.agent.SwarmAgentArchetype.BREACHER
-                                || SwarmAgentProfiles.profile(peer).archetype()
-                                        == trafficType)
                         .map(peer -> new Vec2(peer.getX(), peer.getZ()))
                         .toList();
                 var possibilities = SwarmFourSpeciesRoutePolicy.propose(
@@ -1130,7 +1129,7 @@ public final class SwarmMobEvents {
                     }
                     var choice = SwarmFourSpeciesRoutePolicy.choose(
                             possibilities, leftSafe, rightSafe,
-                            state.routeSpacingSide(), assignedSlot);
+                            state.routeSpacingSide(), assignedSlot, tacticalRole);
                     if (choice.changed()) {
                         plannedDestination = choice.destination();
                         speciesRouteSpacing = true;

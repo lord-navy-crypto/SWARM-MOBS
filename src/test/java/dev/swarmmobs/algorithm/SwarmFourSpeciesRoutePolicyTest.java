@@ -94,6 +94,63 @@ class SwarmFourSpeciesRoutePolicyTest {
         assertTrue(selected.finalOccupancy() < selected.originalOccupancy());
     }
 
+    @Test void leftAndRightFlankRolesPreferDistinctLanesWhenEquallyClear() {
+        var options = propose(SwarmAgentArchetype.ASSAULT, List.of(WAYPOINT));
+
+        var left = SwarmFourSpeciesRoutePolicy.choose(
+                options, true, true, 0, 0,
+                dev.swarmmobs.agent.SwarmRole.FLANK_LEFT);
+        var right = SwarmFourSpeciesRoutePolicy.choose(
+                options, true, true, 0, 1,
+                dev.swarmmobs.agent.SwarmRole.FLANK_RIGHT);
+
+        assertEquals(1, left.side());
+        assertEquals(-1, right.side());
+        assertEquals(options.left(), left.destination());
+        assertEquals(options.right(), right.destination());
+    }
+
+    @Test void rolePreferenceYieldsWhenItsLaneIsMuchMoreCrowded() {
+        var options = new SwarmFourSpeciesRoutePolicy.Options(
+                WAYPOINT, new Vec2(5, 2.25), new Vec2(5, -2.25),
+                1, 3, 0, true);
+
+        var choice = SwarmFourSpeciesRoutePolicy.choose(
+                options, true, true, 0, 0,
+                dev.swarmmobs.agent.SwarmRole.FLANK_LEFT);
+
+        assertEquals(-1, choice.side());
+        assertEquals(options.right(), choice.destination());
+        assertEquals(0, choice.finalOccupancy());
+    }
+
+    @Test void previousRouteSideSurvivesOnePeerDifference() {
+        var options = new SwarmFourSpeciesRoutePolicy.Options(
+                WAYPOINT, new Vec2(5, 2.25), new Vec2(5, -2.25),
+                2, 1, 2, true);
+
+        var choice = SwarmFourSpeciesRoutePolicy.choose(
+                options, true, true, 1, 1,
+                dev.swarmmobs.agent.SwarmRole.FLANK_RIGHT);
+
+        assertEquals(1, choice.side());
+        assertEquals(options.left(), choice.destination());
+    }
+
+    @Test void rearAndRangedRolesUseStableComplementaryLanePreferences() {
+        var options = propose(SwarmAgentArchetype.BREACHER, List.of(WAYPOINT));
+
+        var rearEven = SwarmFourSpeciesRoutePolicy.choose(
+                options, true, true, 0, 0,
+                dev.swarmmobs.agent.SwarmRole.REAR_PRESSURE);
+        var rangedEven = SwarmFourSpeciesRoutePolicy.choose(
+                options, true, true, 0, 0,
+                dev.swarmmobs.agent.SwarmRole.RANGED_SUPPORT);
+
+        assertEquals(-1, rearEven.side());
+        assertEquals(-1, rangedEven.side());
+    }
+
     @Test void rejectBadCoordinateAndNonFiniteGeometryWithoutInventingWaypoints() {
         var p=SwarmFourSpeciesRoutePolicy.propose(
                 SwarmAgentArchetype.BREACHER,SELF,

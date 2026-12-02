@@ -51,3 +51,12 @@ The design draws on heterogeneous multi-robot task allocation, decentralized coo
 - The lane choice uses only the existing local same-target peer snapshot, a stable slot tie-break, and the existing side-memory hysteresis.
 - Loaded-block checks validate the two candidate waypoints. Native Minecraft navigation still decides whether the route is actually traversable; no additional path-evidence query is introduced.
 - Ranged-support and Creeper breacher movement remain on their dedicated policies so lane diversion cannot disrupt support spacing or staged movement.
+
+
+## Cross-species route coordination
+
+- Same-target members of every archetype contribute to local traffic occupancy, rather than only peers of the moving mob's own species.
+- The route choice receives the mob's actual tactical role. Left and right flank roles prefer different candidate sides; front, rear, and ranged roles use deterministic complementary preferences.
+- Existing accepted lane memory wins a one-peer difference to prevent oscillation. A role preference yields when its side is materially more crowded.
+- Skeleton candidates still require both a clear friendly-fire corridor and a verified support shot. Creeper fuse/staging exclusions and native attack handoffs remain unchanged.
+- All peer data is taken from the already acquired local same-target snapshot. No additional world-wide entity scan or pathfinding query is introduced.
