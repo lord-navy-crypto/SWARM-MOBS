@@ -771,13 +771,14 @@ public final class SwarmCooperationGameTests {
                     helper.setBlock(new BlockPos(x, 0, z), Blocks.STONE);
                 }
             }
-            for (int y = 1; y <= 3; y++) {
-                for (int edge = 1; edge <= 3; edge++) {
-                    helper.setBlock(new BlockPos(edge, y, 1), Blocks.STONE);
-                    helper.setBlock(new BlockPos(edge, y, 3), Blocks.STONE);
-                    helper.setBlock(new BlockPos(1, y, edge), Blocks.STONE);
-                    helper.setBlock(new BlockPos(3, y, edge), Blocks.STONE);
-                }
+            // One-block fence walls are pathfinding barriers but keep the
+            // player's upper-body sightline clear, so the target stays in
+            // ENGAGE observation mode while the Zombie remains enclosed.
+            for (int edge = 1; edge <= 3; edge++) {
+                helper.setBlock(new BlockPos(edge, 1, 1), Blocks.OAK_FENCE);
+                helper.setBlock(new BlockPos(edge, 1, 3), Blocks.OAK_FENCE);
+                helper.setBlock(new BlockPos(1, 1, edge), Blocks.OAK_FENCE);
+                helper.setBlock(new BlockPos(3, 1, edge), Blocks.OAK_FENCE);
             }
 
             Vec3 target = helper.absoluteVec(new Vec3(14.5, 1.5, 2.5));
@@ -788,6 +789,11 @@ public final class SwarmCooperationGameTests {
             Zombie zombie = helper.spawn(EntityType.ZOMBIE, new BlockPos(2, 1, 2));
             zombie.setInvulnerable(true);
             zombie.setTarget(player);
+            if (!zombie.hasLineOfSight(player)) {
+                helper.fail("Fence fixture must preserve direct target visibility");
+                restore.run();
+                return;
+            }
             SwarmAgentState state = zombie.getData(SwarmAttachments.AGENT_STATE.get());
             state.bindTacticalTarget(player.getUUID());
             state.rememberTarget(player.getUUID(), helper.getTick(), true);
