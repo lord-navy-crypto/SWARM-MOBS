@@ -636,7 +636,6 @@ public final class SwarmApproachGoal extends Goal {
                     SwarmAgentProfiles.profile(mob).archetype(),
                     BlockPos.containing(navigationX, navigationY, navigationZ));
         }
-        state.clearNavigationFailureStreak();
         state.waypointExecution().accept(navigationX, navigationY, navigationZ);
         commandIssued = true;
         lastCommandTick = now;
@@ -1319,6 +1318,8 @@ public final class SwarmApproachGoal extends Goal {
 
     private void observeWaypointExecution(SwarmAgentState state) {
         if (!state.waypointExecution().observe(mob.getX(), mob.getY(), mob.getZ())) return;
+        // Only physical arrival proves that a partial path actually made progress.
+        state.clearNavigationFailureStreak();
         if (mob.level() instanceof ServerLevel level) {
             var execution = state.waypointExecution();
             SwarmRouteFailureRegistry.reportSuccess(level,
