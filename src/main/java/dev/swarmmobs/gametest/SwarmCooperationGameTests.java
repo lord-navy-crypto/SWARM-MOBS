@@ -338,4 +338,129 @@ public final class SwarmCooperationGameTests {
             throw exception;
         }
     }
+
+    @PrefixGameTestTemplate(false)
+    @GameTest(batch = "swarm_focused_adaptive_patterns",
+            templateNamespace = SwarmMobs.MOD_ID,
+            template = TEMPLATE,
+            timeoutTicks = 100)
+    public static void liveTargetMotionChangesSquadGeometryAndReturnsToSurround(
+            GameTestHelper helper) {
+        SwarmRuntimeGameTests.TestPlayerHandle handle =
+                SwarmRuntimeGameTests.createTickingTestPlayer(helper, GameType.SURVIVAL);
+        var player = handle.player();
+        boolean previousEnabled = SwarmConfig.ENABLED.get();
+        boolean previousDivision = SwarmConfig.DIVISION_OF_LABOR_ENABLED.get();
+        int previousPatternHold = SwarmConfig.TACTICAL_PATTERN_HYSTERESIS_TICKS.get();
+        Runnable restore = () -> {
+            SwarmConfig.ENABLED.set(previousEnabled);
+            SwarmConfig.DIVISION_OF_LABOR_ENABLED.set(previousDivision);
+            SwarmConfig.TACTICAL_PATTERN_HYSTERESIS_TICKS.set(previousPatternHold);
+            handle.close();
+        };
+
+        try {
+            SwarmConfig.ENABLED.set(true);
+            SwarmConfig.DIVISION_OF_LABOR_ENABLED.set(true);
+            SwarmConfig.TACTICAL_PATTERN_HYSTERESIS_TICKS.set(0);
+
+            for (int x = 0; x <= 31; x++) {
+                for (int z = 0; z <= 16; z++) {
+                    helper.setBlock(new BlockPos(x, 0, z), Blocks.STONE);
+                }
+            }
+
+            Vec3 target = helper.absoluteVec(new Vec3(7.5, 1.5, 2.5));
+            player.setPos(target.x, target.y, target.z);
+            player.setNoGravity(true);
+            player.setInvulnerable(true);
+
+            int[][] positions = {
+                    {4, 8}, {6, 9}, {9, 8}, {11, 9}
+            };
+            List<PathfinderMob> mobs = new ArrayList<>(positions.length);
+            for (int i = 0; i < positions.length; i++) {
+                BlockPos spawn = new BlockPos(positions[i][0], 1, positions[i][1]);
+                PathfinderMob mob = switch (i) {
+                    case 0 -> helper.spawn(EntityType.ZOMBIE, spawn);
+                    case 1 -> helper.spawn(EntityType.SPIDER, spawn);
+                    case 2 -> helper.spawn(EntityType.SKELETON, spawn);
+                    default -> helper.spawn(EntityType.CREEPER, spawn);
+                };
+                mob.setNoGravity(true);
+                mob.setInvulnerable(true);
+                var movementSpeed = mob.getAttribute(Attributes.MOVEMENT_SPEED);
+                if (movementSpeed != null) movementSpeed.setBaseValue(0.0);
+                mob.setTarget(player);
+                mobs.add(mob);
+            }
+
+            helper.runAfterDelay(18, () -> {
+                if (countPattern(mobs, "SURROUND") < 3) {
+                    restore.run();
+                    helper.fail("Stationary live target did not produce a stable SURROUND geometry");
+                    return;
+                }
+
+                holdVelocity(helper, player, new Vec3(0.25, 0.0, 0.0), 12, () ->
+                        helper.runAfterDelay(2, () -> {
+                            if (countPattern(mobs, "SWEEP") < 3) {
+                                restore.run();
+                                helper.fail("Moderately moving live target did not switch the squad to SWEEP");
+                                return;
+                            }
+
+                            holdVelocity(helper, player, new Vec3(0.65, 0.0, 0.0), 12, () ->
+                                    helper.runAfterDelay(2, () -> {
+                                        if (countPattern(mobs, "INTERCEPT") < 3) {
+                                            restore.run();
+                                            helper.fail("Fast moving live target did not switch the squad to INTERCEPT");
+                                            return;
+                                        }
+
+                                        holdVelocity(helper, player, Vec3.ZERO, 12, () ->
+                                                helper.runAfterDelay(2, () -> {
+                                                    try {
+                                                        if (countPattern(mobs, "SURROUND") < 3) {
+                                                            helper.fail("Stopped live target did not return the squad to SURROUND");
+                                                            return;
+                                                        }
+                                                        helper.succeed();
+                                                    } finally {
+                                                        restore.run();
+                                                    }
+                                                }));
+                                    }));
+                        }));
+            });
+        } catch (RuntimeException | Error exception) {
+            restore.run();
+            throw exception;
+        }
+    }
+
+    private static int countPattern(List<PathfinderMob> mobs, String prefix) {
+        int count = 0;
+        for (PathfinderMob mob : mobs) {
+            SwarmAgentState state = mob.getData(SwarmAttachments.AGENT_STATE.get());
+            if (state != null && state.tacticalPattern().startsWith(prefix + "_")) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    private static void holdVelocity(GameTestHelper helper,
+            net.minecraft.server.level.ServerPlayer player,
+            Vec3 velocity, int remainingTicks, Runnable after) {
+        if (remainingTicks <= 0) {
+            after.run();
+            return;
+        }
+        helper.runAfterDelay(1, () -> {
+            player.setDeltaMovement(velocity);
+            holdVelocity(helper, player, velocity, remainingTicks - 1, after);
+        });
+    }
+
 }
