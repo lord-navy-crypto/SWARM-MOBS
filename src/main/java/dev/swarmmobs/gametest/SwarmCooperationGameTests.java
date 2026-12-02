@@ -721,10 +721,10 @@ public final class SwarmCooperationGameTests {
 
 
     @PrefixGameTestTemplate(false)
-    @GameTest(batch = "swarm_focused_zombie_flank_recovery",
+    @GameTest(batch = "swarm_focused_zombie_stall_recovery",
             templateNamespace = SwarmMobs.MOD_ID,
             template = TEMPLATE,
-            timeoutTicks = 90)
+            timeoutTicks = 50)
     public static void nativeNavigationStallTriggersZombieFlankRecovery(
             GameTestHelper helper) {
         SwarmRuntimeGameTests.TestPlayerHandle handle =
@@ -817,7 +817,7 @@ public final class SwarmCooperationGameTests {
                     .toList()
                     .forEach(zombie.goalSelector::removeGoal);
 
-            helper.runAfterDelay(70, () -> {
+            helper.runAfterDelay(36, () -> {
                 try {
                     long tick = helper.getLevel().getGameTime();
                     if (!state.hasRecentNavigationPathFailure(
