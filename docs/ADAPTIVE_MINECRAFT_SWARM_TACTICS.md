@@ -145,3 +145,29 @@ existing deterministic UUID-ranked coverage rule to fill the vacancy. One
 rejection is insufficient, a successful PLAN clears the streak, and target
 or movement-episode changes clear the role-specific feedback. This adds no
 entity scans and does not change target selection or vanilla attack handoffs.
+
+### Failure-source-aware route memory and Spider flank recovery
+
+Route memory now uses three independent dimensions: locomotion archetype, failure
+source, and already-tested block position. A rejected `createPath` evidence
+sample and a rejected `PathNavigation.moveTo` command no longer combine into
+one repeated-failure streak. Each archetype retains at most 2,048 records across
+both sources; all four archetypes together remain capped at 8,192. A successful
+accepted route clears both source records only for the matching archetype and
+cell. Budget-deferred probes and locally blocked geometry are not recorded as
+navigation failures.
+
+A Spider with two distinct-tick rejected PLAN commands can try the opposite
+flank once when no healthy same-target Spider already covers it. If the alternate
+side is occupied, or the recovery attempt also fails, the Spider changes to
+REAR_PRESSURE so another eligible mob can fill the vacant flank. Simultaneous
+same-side failed Spiders use UUID order to avoid duplicate replacement. The
+existing local same-target peer snapshot is reused; no additional entity scan
+or path query is introduced. Target changes, movement-task changes, and an
+accepted navigation command clear the per-agent recovery episode.
+
+Unit tests cover source separation, species isolation, bounded capacity,
+deterministic Spider recovery and task/target reset. A dedicated NeoForge
+GameTest exercises the server-level registry with real Spider, Zombie,
+Skeleton and Creeper entities. This does not claim measured TPS improvement;
+scale profiling remains a separate acceptance step.

@@ -68,4 +68,22 @@ class SwarmNavigationFailureStateTest {
         assertFalse(state.hasRecentNavigationPathFailure(
                 null, 120, 80));
     }
+    @Test
+    void movementTaskChangeClearsOldFailureStreakAndSpiderRecoveryAttempt() {
+        var state = new SwarmAgentState();
+        state.stabilizeSpecialization(
+                SwarmTaskType.FLANK, SwarmSpecialization.FLANKER_LEFT, 10, 0);
+        state.recordNavigationPathFailure(11, SwarmRole.FLANK_LEFT);
+        state.recordNavigationPathFailure(12, SwarmRole.FLANK_LEFT);
+        state.markSpiderFlankRecoveryAttempted();
+
+        assertTrue(state.hasRecentNavigationPathFailure(SwarmRole.FLANK_LEFT, 12, 80));
+        assertTrue(state.spiderFlankRecoveryAttempted());
+
+        state.stabilizeSpecialization(
+                SwarmTaskType.SEARCH, SwarmSpecialization.SCOUT, 13, 0);
+
+        assertFalse(state.hasRecentNavigationPathFailure(SwarmRole.FLANK_LEFT, 13, 80));
+        assertFalse(state.spiderFlankRecoveryAttempted());
+    }
 }

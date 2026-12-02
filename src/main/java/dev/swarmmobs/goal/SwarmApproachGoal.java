@@ -22,6 +22,7 @@ import dev.swarmmobs.algorithm.SwarmPathEvidencePolicy;
 import dev.swarmmobs.algorithm.SwarmNavigationRecoveryPolicy;
 import dev.swarmmobs.algorithm.SwarmSpeciesNavigationPolicy;
 import dev.swarmmobs.algorithm.SwarmSpiderTerrainPolicy;
+import dev.swarmmobs.algorithm.SwarmRouteFailureCause;
 import dev.swarmmobs.algorithm.SwarmRouteFailureRegistry;
 import dev.swarmmobs.algorithm.SwarmRecoveryCandidatePolicy;
 import dev.swarmmobs.algorithm.SwarmRangedHandoffPolicy;
@@ -595,6 +596,7 @@ public final class SwarmApproachGoal extends Goal {
             if (mob.level() instanceof ServerLevel failedLevel) {
                 SwarmRouteFailureRegistry.reportFailure(failedLevel,
                         SwarmAgentProfiles.profile(mob).archetype(),
+                        SwarmRouteFailureCause.NAVIGATION_COMMAND_REJECTED,
                         BlockPos.containing(navigationX, navigationY, navigationZ), now);
             }
             commandIssued = false;
@@ -795,6 +797,7 @@ public final class SwarmApproachGoal extends Goal {
                 if (!pathReachable) {
                     SwarmRouteFailureRegistry.reportFailure(level,
                             SwarmAgentProfiles.profile(mob).archetype(),
+                            SwarmRouteFailureCause.PATH_EVIDENCE_REJECTED,
                             evidencePosition, gameTick);
                     unreachableCount++;
                 }
@@ -879,6 +882,7 @@ public final class SwarmApproachGoal extends Goal {
 
                 SwarmRouteFailureRegistry.reportFailure(
                         level, SwarmAgentProfiles.profile(mob).archetype(),
+                        SwarmRouteFailureCause.PATH_EVIDENCE_REJECTED,
                         candidate.position(), gameTick);
                 unreachableCount++;
             }
@@ -1161,6 +1165,7 @@ public final class SwarmApproachGoal extends Goal {
                 if (!pathReachable) {
                     SwarmRouteFailureRegistry.reportFailure(level,
                             SwarmAgentProfiles.profile(mob).archetype(),
+                            SwarmRouteFailureCause.PATH_EVIDENCE_REJECTED,
                             evidencePosition, gameTick);
                     unreachableCount++;
                 }

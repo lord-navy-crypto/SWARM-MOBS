@@ -12,8 +12,8 @@ public final class SwarmRouteFailureRegistry {
             new WeakHashMap<>();
 
     public static void reportFailure(ServerLevel level, SwarmAgentArchetype archetype,
-            BlockPos position, long now) {
-        memory(level).reportFailure(archetype, position.asLong(), now);
+            SwarmRouteFailureCause cause, BlockPos position, long now) {
+        memory(level).reportFailure(archetype, cause, position.asLong(), now);
     }
 
     public static void reportSuccess(ServerLevel level, SwarmAgentArchetype archetype,
@@ -27,7 +27,7 @@ public final class SwarmRouteFailureRegistry {
                 now, threshold, memoryTicks);
     }
 
-    /** Total active entries across all four locomotion archetypes. */
+    /** Total active entries across all four locomotion archetypes and failure sources. */
     public static int size(ServerLevel level, long now) {
         return memory(level).size(now);
     }

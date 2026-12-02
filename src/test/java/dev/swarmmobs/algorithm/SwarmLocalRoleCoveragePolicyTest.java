@@ -142,4 +142,50 @@ class SwarmLocalRoleCoveragePolicyTest {
         assertEquals(SwarmRole.FLANK_LEFT,duplicate.role());
         assertEquals(2,duplicate.availableAssaults());
     }
+    @Test void failedSpiderSwitchesToAnUncoveredOppositeFlank() {
+        assertEquals(SwarmRole.FLANK_RIGHT,
+                SwarmSpiderFlankBalancePolicy.recoverFailedFlank(
+                        SPIDER, SwarmRole.FLANK_LEFT, List.of(),
+                        true, false, true));
+    }
+
+    @Test void failedSpiderYieldsWhenTheAlternateFlankIsAlreadyCovered() {
+        var healthyRight = new SwarmSpiderFlankBalancePolicy.Member(
+                new UUID(0, 5), SwarmRole.FLANK_RIGHT, false);
+        assertEquals(SwarmRole.REAR_PRESSURE,
+                SwarmSpiderFlankBalancePolicy.recoverFailedFlank(
+                        SPIDER, SwarmRole.FLANK_LEFT, List.of(healthyRight),
+                        true, false, true));
+    }
+
+    @Test void secondFailedFlankAttemptMovesSpiderToRearPressure() {
+        assertEquals(SwarmRole.REAR_PRESSURE,
+                SwarmSpiderFlankBalancePolicy.recoverFailedFlank(
+                        SPIDER, SwarmRole.FLANK_RIGHT, List.of(),
+                        true, true, true));
+    }
+
+    @Test void sameSideFailedSpidersUseUuidRankToAvoidDuplicateReplacement() {
+        var earlierFailed = new SwarmSpiderFlankBalancePolicy.Member(
+                new UUID(0, 3), SwarmRole.FLANK_LEFT, true);
+        assertEquals(SwarmRole.REAR_PRESSURE,
+                SwarmSpiderFlankBalancePolicy.recoverFailedFlank(
+                        SPIDER, SwarmRole.FLANK_LEFT, List.of(earlierFailed),
+                        true, false, true));
+        assertEquals(SwarmRole.FLANK_RIGHT,
+                SwarmSpiderFlankBalancePolicy.recoverFailedFlank(
+                        new UUID(0, 2), SwarmRole.FLANK_LEFT, List.of(earlierFailed),
+                        true, false, true));
+    }
+
+    @Test void failedSpiderRecoveryRespectsCoordinationAndFailureGates() {
+        assertEquals(SwarmRole.FLANK_LEFT,
+                SwarmSpiderFlankBalancePolicy.recoverFailedFlank(
+                        SPIDER, SwarmRole.FLANK_LEFT, List.of(),
+                        false, false, true));
+        assertEquals(SwarmRole.FLANK_LEFT,
+                SwarmSpiderFlankBalancePolicy.recoverFailedFlank(
+                        SPIDER, SwarmRole.FLANK_LEFT, List.of(),
+                        true, false, false));
+    }
 }

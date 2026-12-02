@@ -2,6 +2,8 @@ package dev.swarmmobs.gametest;
 
 import dev.swarmmobs.SwarmMobs;
 import dev.swarmmobs.agent.SwarmAgentProfiles;
+import dev.swarmmobs.algorithm.SwarmRouteFailureCause;
+import dev.swarmmobs.algorithm.SwarmRouteFailureRegistry;
 import dev.swarmmobs.agent.SwarmAgentState;
 import dev.swarmmobs.agent.SwarmNavigationMode;
 import dev.swarmmobs.agent.SwarmRole;
@@ -33,6 +35,81 @@ public final class SwarmCooperationGameTests {
     private static final String TEMPLATE = "empty5x4x5";
 
     private SwarmCooperationGameTests() {}
+
+    @PrefixGameTestTemplate(false)
+    @GameTest(batch = "swarm_focused_cooperation",
+            templateNamespace = SwarmMobs.MOD_ID,
+            template = TEMPLATE,
+            timeoutTicks = 40)
+    public static void routeFailureMemorySeparatesSpeciesAndFailureSources(
+            GameTestHelper helper) {
+        PathfinderMob spider = helper.spawn(EntityType.SPIDER, new BlockPos(1, 1, 1));
+        PathfinderMob zombie = helper.spawn(EntityType.ZOMBIE, new BlockPos(2, 1, 1));
+        PathfinderMob skeleton = helper.spawn(EntityType.SKELETON, new BlockPos(3, 1, 1));
+        PathfinderMob creeper = helper.spawn(EntityType.CREEPER, new BlockPos(4, 1, 1));
+        var level = helper.getLevel();
+        var spiderType = SwarmAgentProfiles.profile(spider).archetype();
+        var zombieType = SwarmAgentProfiles.profile(zombie).archetype();
+        var skeletonType = SwarmAgentProfiles.profile(skeleton).archetype();
+        var creeperType = SwarmAgentProfiles.profile(creeper).archetype();
+        BlockPos failedCell = new BlockPos(2, 1, 2);
+        long now = level.getGameTime();
+
+        try {
+            SwarmRouteFailureRegistry.reportFailure(level, spiderType,
+                    SwarmRouteFailureCause.PATH_EVIDENCE_REJECTED, failedCell, now);
+            SwarmRouteFailureRegistry.reportFailure(level, spiderType,
+                    SwarmRouteFailureCause.NAVIGATION_COMMAND_REJECTED, failedCell, now + 1);
+            if (SwarmRouteFailureRegistry.shouldAvoid(level, spiderType,
+                    failedCell, now + 2, 2, 140)) {
+                helper.fail("Different failure sources were incorrectly combined into one streak");
+                return;
+            }
+            if (SwarmRouteFailureRegistry.shouldAvoid(level, zombieType,
+                    failedCell, now + 2, 2, 140)
+                    || SwarmRouteFailureRegistry.shouldAvoid(level, skeletonType,
+                            failedCell, now + 2, 2, 160)
+                    || SwarmRouteFailureRegistry.shouldAvoid(level, creeperType,
+                            failedCell, now + 2, 3, 200)) {
+                helper.fail("A Spider route failure leaked into another species");
+                return;
+            }
+
+            SwarmRouteFailureRegistry.reportFailure(level, spiderType,
+                    SwarmRouteFailureCause.PATH_EVIDENCE_REJECTED, failedCell, now + 2);
+            if (!SwarmRouteFailureRegistry.shouldAvoid(level, spiderType,
+                    failedCell, now + 3, 2, 140)) {
+                helper.fail("Repeated same-source Spider failures were not shared");
+                return;
+            }
+
+            SwarmRouteFailureRegistry.reportFailure(level, zombieType,
+                    SwarmRouteFailureCause.PATH_EVIDENCE_REJECTED, failedCell, now + 1);
+            SwarmRouteFailureRegistry.reportFailure(level, zombieType,
+                    SwarmRouteFailureCause.PATH_EVIDENCE_REJECTED, failedCell, now + 2);
+            if (!SwarmRouteFailureRegistry.shouldAvoid(level, zombieType,
+                    failedCell, now + 3, 2, 140)) {
+                helper.fail("Same-species Zombie route evidence was not shared");
+                return;
+            }
+
+            SwarmRouteFailureRegistry.reportSuccess(level, spiderType, failedCell);
+            if (SwarmRouteFailureRegistry.shouldAvoid(level, spiderType,
+                    failedCell, now + 3, 2, 140)
+                    || !SwarmRouteFailureRegistry.shouldAvoid(level, zombieType,
+                            failedCell, now + 3, 2, 140)) {
+                helper.fail("A successful Spider route cleared or retained the wrong species memory");
+                return;
+            }
+            helper.succeed();
+        } finally {
+            SwarmRouteFailureRegistry.reportSuccess(level, spiderType, failedCell);
+            SwarmRouteFailureRegistry.reportSuccess(level, zombieType, failedCell);
+            SwarmRouteFailureRegistry.reportSuccess(level, skeletonType, failedCell);
+            SwarmRouteFailureRegistry.reportSuccess(level, creeperType, failedCell);
+        }
+    }
+
 
     @PrefixGameTestTemplate(false)
     @GameTest(batch = "swarm_focused_navigation",

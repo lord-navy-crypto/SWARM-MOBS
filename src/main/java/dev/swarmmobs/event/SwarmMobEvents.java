@@ -533,15 +533,37 @@ public final class SwarmMobEvents {
         // spend effort replacing a missing side. UUID order makes this
         // reproducible despite neighbor iteration order. No global squad.
         SwarmRole proposedRole = coverage.role();
+        boolean spiderFlankFailure = mob instanceof Spider
+                && (state.role() == SwarmRole.FLANK_LEFT || state.role() == SwarmRole.FLANK_RIGHT)
+                && state.hasRecentNavigationPathFailure(state.role(), gameTick, 80L);
+        boolean spiderRecoveryReassignment = false;
         if (mob instanceof Spider && !searchMode
                 && squadCombat && confidence >= 0.65) {
-            proposedRole = SwarmSpiderFlankBalancePolicy.choose(
-                    mob.getUUID(), proposedRole,
-                    tacticalNeighbors.stream()
-                            .filter(peer -> peer instanceof Spider)
-                            .map(peer -> peer.getUUID())
-                            .toList(),
-                    SwarmConfig.DIVISION_OF_LABOR_ENABLED.get());
+            if (spiderFlankFailure) {
+                List<SwarmSpiderFlankBalancePolicy.Member> spiderMembers = tacticalNeighbors.stream()
+                        .filter(Spider.class::isInstance)
+                        .map(peer -> {
+                            SwarmAgentState peerState = peer.getData(
+                                    SwarmAttachments.AGENT_STATE.get());
+                            return new SwarmSpiderFlankBalancePolicy.Member(
+                                    peer.getUUID(), peerState.role(),
+                                    peerState.hasRecentNavigationPathFailure(
+                                            peerState.role(), gameTick, 80L));
+                        }).toList();
+                proposedRole = SwarmSpiderFlankBalancePolicy.recoverFailedFlank(
+                        mob.getUUID(), state.role(), spiderMembers, true,
+                        state.spiderFlankRecoveryAttempted(),
+                        SwarmConfig.DIVISION_OF_LABOR_ENABLED.get());
+                spiderRecoveryReassignment = proposedRole != state.role();
+            } else {
+                proposedRole = SwarmSpiderFlankBalancePolicy.choose(
+                        mob.getUUID(), proposedRole,
+                        tacticalNeighbors.stream()
+                                .filter(Spider.class::isInstance)
+                                .map(peer -> peer.getUUID())
+                                .toList(),
+                        SwarmConfig.DIVISION_OF_LABOR_ENABLED.get());
+            }
         }
         boolean urgentVacancy = coverage.fillingMissingFlank()
                 || coverage.frontAnchor()
@@ -553,6 +575,9 @@ public final class SwarmMobEvents {
                         ? Math.min(8, SwarmConfig.ROLE_HYSTERESIS_TICKS.get())
                         : SwarmConfig.ROLE_HYSTERESIS_TICKS.get()
         );
+        if (spiderRecoveryReassignment && tacticalRole == proposedRole) {
+            state.markSpiderFlankRecoveryAttempted();
+        }
         state.updateVacantFlankCoverage(
                 coverage.fillingMissingFlank() && tacticalRole == coverage.role());
 

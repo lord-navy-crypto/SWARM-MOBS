@@ -11,6 +11,7 @@ import java.util.UUID;
  * searches, teleportation, extra attacks or a battle turn system.
  */
 public final class SwarmSpiderFlankBalancePolicy {
+    public record Member(UUID id, SwarmRole role, boolean routeFailed) {}
     public static SwarmRole choose(UUID self, SwarmRole existing,
             List<UUID> sameTargetSpiders, boolean coordinating) {
         SwarmRole normal = existing == null ? SwarmRole.FLANK_LEFT : existing;
@@ -26,6 +27,41 @@ public final class SwarmSpiderFlankBalancePolicy {
         known.sort(UUID::compareTo);
         int index = known.indexOf(self);
         return index % 2 == 0 ? SwarmRole.FLANK_LEFT : SwarmRole.FLANK_RIGHT;
+    }
+
+    /**
+     * A Spider with two real rejected PLAN commands tries the opposite flank
+     * once. It does not collide with a healthy Spider already covering that
+     * side; if the alternate side is occupied, or a prior recovery attempt
+     * also failed, it becomes rear pressure so another species can fill the
+     * vacant flank. Failed peers on the same side are UUID-ranked to avoid
+     * sending an entire failed cohort to the same alternate lane.
+     */
+    public static SwarmRole recoverFailedFlank(UUID self, SwarmRole current,
+            List<Member> sameTargetSpiders, boolean selfRouteFailed,
+            boolean recoveryAlreadyAttempted, boolean coordinating) {
+        SwarmRole normal = current == null ? SwarmRole.FLANK_LEFT : current;
+        if (!coordinating || self == null || !selfRouteFailed
+                || (normal != SwarmRole.FLANK_LEFT && normal != SwarmRole.FLANK_RIGHT)) {
+            return normal;
+        }
+        if (recoveryAlreadyAttempted) return SwarmRole.REAR_PRESSURE;
+
+        SwarmRole alternate = normal == SwarmRole.FLANK_LEFT
+                ? SwarmRole.FLANK_RIGHT : SwarmRole.FLANK_LEFT;
+        if (sameTargetSpiders != null) {
+            for (Member peer : sameTargetSpiders) {
+                if (peer == null || peer.id() == null || peer.id().equals(self)) continue;
+                if (peer.role() == alternate && !peer.routeFailed()) {
+                    return SwarmRole.REAR_PRESSURE;
+                }
+                if (peer.role() == normal && peer.routeFailed()
+                        && peer.id().compareTo(self) < 0) {
+                    return SwarmRole.REAR_PRESSURE;
+                }
+            }
+        }
+        return alternate;
     }
 
     private SwarmSpiderFlankBalancePolicy() {}

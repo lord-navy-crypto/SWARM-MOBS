@@ -121,6 +121,8 @@ public final class SwarmAgentState {
     private long navigationPathFailureTick = Long.MIN_VALUE;
     private SwarmRole navigationPathFailureRole;
     private int navigationPathFailureStreak;
+    // One bounded Spider flank recovery is allowed per uninterrupted movement episode.
+    private boolean spiderFlankRecoveryAttempted;
     private long skeletonPathRejectFallbacks;
     private long zombiePathRejectFallbacks;
     private SwarmPlannerContext plannerContext = SwarmPlannerContext.NONE;
@@ -742,6 +744,7 @@ public final class SwarmAgentState {
         int hold = Math.max(0, minHoldTicks);
 
         if (specializationSinceTick == Long.MIN_VALUE) {
+            if (nextTask != currentTask) clearRecentNavigationPathFailure();
             currentTask = nextTask;
             specialization = nextSpecialization;
             specializationSinceTick = gameTick;
@@ -756,6 +759,7 @@ public final class SwarmAgentState {
             return specialization;
         }
 
+        if (nextTask != currentTask) clearRecentNavigationPathFailure();
         currentTask = nextTask;
         specialization = nextSpecialization;
         specializationSinceTick = gameTick;
@@ -764,6 +768,7 @@ public final class SwarmAgentState {
     }
 
     public void resetActiveSpecialization() {
+        if (currentTask != SwarmTaskType.RESERVE) clearRecentNavigationPathFailure();
         currentTask = SwarmTaskType.RESERVE;
         specialization = SwarmSpecialization.RESERVE;
         specializationSinceTick = Long.MIN_VALUE;
@@ -922,6 +927,15 @@ public final class SwarmAgentState {
         navigationPathFailureTick = Long.MIN_VALUE;
         navigationPathFailureRole = null;
         navigationPathFailureStreak = 0;
+        spiderFlankRecoveryAttempted = false;
+    }
+
+    public boolean spiderFlankRecoveryAttempted() {
+        return spiderFlankRecoveryAttempted;
+    }
+
+    public void markSpiderFlankRecoveryAttempted() {
+        spiderFlankRecoveryAttempted = true;
     }
 
     public boolean hasRecentNavigationPathFailure(

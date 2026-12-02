@@ -7,10 +7,8 @@ import java.util.Objects;
 
 /**
  * Short-lived shared route evidence partitioned by locomotion archetype.
- *
- * Members of the same archetype learn from one another, while a route failure
- * from a different locomotion class cannot blacklist their viable path.
- * Each partition retains the existing bounded memory and expiry semantics.
+ * Members of the same archetype learn from one another, while other species
+ * and different failure sources cannot combine evidence against a viable path.
  */
 public final class SwarmSpeciesRouteFailureMemory {
     public static final int MAX_TOTAL_ENTRIES =
@@ -19,14 +17,21 @@ public final class SwarmSpeciesRouteFailureMemory {
     private final Map<SwarmAgentArchetype, SwarmRouteFailureMemory> memories =
             new EnumMap<>(SwarmAgentArchetype.class);
 
-    public void reportFailure(SwarmAgentArchetype archetype, long positionKey, long now) {
-        memory(archetype).reportFailure(positionKey, now);
+    public void reportFailure(SwarmAgentArchetype archetype, SwarmRouteFailureCause cause,
+            long positionKey, long now) {
+        memory(archetype).reportFailure(cause, positionKey, now);
     }
 
     public boolean shouldAvoid(SwarmAgentArchetype archetype, long positionKey,
             long now, int threshold, long memoryTicks) {
         SwarmRouteFailureMemory memory = memories.get(requireArchetype(archetype));
         return memory != null && memory.shouldAvoid(positionKey, now, threshold, memoryTicks);
+    }
+
+    public boolean shouldAvoid(SwarmAgentArchetype archetype, SwarmRouteFailureCause cause,
+            long positionKey, long now, int threshold, long memoryTicks) {
+        SwarmRouteFailureMemory memory = memories.get(requireArchetype(archetype));
+        return memory != null && memory.shouldAvoid(cause, positionKey, now, threshold, memoryTicks);
     }
 
     public void reportSuccess(SwarmAgentArchetype archetype, long positionKey) {
@@ -39,6 +44,12 @@ public final class SwarmSpeciesRouteFailureMemory {
         return memory == null ? 0 : memory.failureCount(positionKey, now);
     }
 
+    public int failureCount(SwarmAgentArchetype archetype, SwarmRouteFailureCause cause,
+            long positionKey, long now) {
+        SwarmRouteFailureMemory memory = memories.get(requireArchetype(archetype));
+        return memory == null ? 0 : memory.failureCount(cause, positionKey, now);
+    }
+
     public int size(SwarmAgentArchetype archetype, long now) {
         SwarmRouteFailureMemory memory = memories.get(requireArchetype(archetype));
         return memory == null ? 0 : memory.size(now);
@@ -46,9 +57,7 @@ public final class SwarmSpeciesRouteFailureMemory {
 
     public int size(long now) {
         int total = 0;
-        for (SwarmRouteFailureMemory memory : memories.values()) {
-            total += memory.size(now);
-        }
+        for (SwarmRouteFailureMemory memory : memories.values()) total += memory.size(now);
         return total;
     }
 
