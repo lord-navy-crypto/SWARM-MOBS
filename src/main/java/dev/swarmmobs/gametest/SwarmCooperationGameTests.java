@@ -7,6 +7,8 @@ import dev.swarmmobs.algorithm.SwarmRouteFailureRegistry;
 import dev.swarmmobs.agent.SwarmAgentState;
 import dev.swarmmobs.agent.SwarmNavigationMode;
 import dev.swarmmobs.agent.SwarmRole;
+import dev.swarmmobs.agent.SwarmSpecialization;
+import dev.swarmmobs.agent.SwarmTaskType;
 import dev.swarmmobs.agent.SwarmZombieVariant;
 import dev.swarmmobs.config.SwarmConfig;
 import dev.swarmmobs.data.SwarmAttachments;
@@ -716,7 +718,7 @@ public final class SwarmCooperationGameTests {
 
 
     @PrefixGameTestTemplate(false)
-    @GameTest(batch = "swarm_focused_tactical_squad",
+    @GameTest(batch = "swarm_focused_zombie_flank_recovery",
             templateNamespace = SwarmMobs.MOD_ID,
             template = TEMPLATE,
             timeoutTicks = 50)
@@ -728,11 +730,13 @@ public final class SwarmCooperationGameTests {
         boolean previousDivision = SwarmConfig.DIVISION_OF_LABOR_ENABLED.get();
         int previousPlanInterval = SwarmConfig.PLAN_INTERVAL_TICKS.get();
         int previousRoleHold = SwarmConfig.ROLE_HYSTERESIS_TICKS.get();
+        int previousSpecializationHold = SwarmConfig.SPECIALIZATION_MIN_HOLD_TICKS.get();
         Runnable restore = () -> {
             SwarmConfig.ENABLED.set(previousEnabled);
             SwarmConfig.DIVISION_OF_LABOR_ENABLED.set(previousDivision);
             SwarmConfig.PLAN_INTERVAL_TICKS.set(previousPlanInterval);
             SwarmConfig.ROLE_HYSTERESIS_TICKS.set(previousRoleHold);
+            SwarmConfig.SPECIALIZATION_MIN_HOLD_TICKS.set(previousSpecializationHold);
             handle.close();
         };
 
@@ -741,6 +745,7 @@ public final class SwarmCooperationGameTests {
             SwarmConfig.DIVISION_OF_LABOR_ENABLED.set(true);
             SwarmConfig.PLAN_INTERVAL_TICKS.set(1);
             SwarmConfig.ROLE_HYSTERESIS_TICKS.set(0);
+            SwarmConfig.SPECIALIZATION_MIN_HOLD_TICKS.set(200);
 
             for (int x = 0; x <= 4; x++) {
                 for (int z = 0; z <= 4; z++) {
@@ -761,6 +766,11 @@ public final class SwarmCooperationGameTests {
             SwarmAgentState state = zombie.getData(SwarmAttachments.AGENT_STATE.get());
             state.bindTacticalTarget(player.getUUID());
             long now = helper.getLevel().getGameTime();
+            // Initialize the task episode before injecting the two rejection
+            // samples; first-time specialization initialization clears stale
+            // navigation evidence by design.
+            state.stabilizeSpecialization(SwarmTaskType.RESERVE,
+                    SwarmSpecialization.RESERVE, now, 0);
             state.stabilizeRole(SwarmRole.FLANK_LEFT, now, 0);
             long secondFailureTick = Math.max(1L, now);
             state.recordNavigationPathFailure(secondFailureTick - 1,
@@ -772,7 +782,12 @@ public final class SwarmCooperationGameTests {
                 try {
                     if (state.role() != SwarmRole.FLANK_RIGHT) {
                         helper.fail("Failed Zombie flank was not reassigned to the open right side: "
-                                + state.role());
+                                + state.role() + ", target=" + state.targetId()
+                                + ", direct=" + state.directObservation()
+                                + ", task=" + state.currentTask()
+                                + ", recentLeftFailure="
+                                + state.hasRecentNavigationPathFailure(SwarmRole.FLANK_LEFT,
+                                        helper.getLevel().getGameTime(), 80L));
                         return;
                     }
                     if (state.activeAssaultRecoveryRole(helper.getLevel().getGameTime())
