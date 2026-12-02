@@ -41,6 +41,19 @@ class SwarmSpeciesRouteFailureMemoryTest {
     }
 
     @Test
+    void nativeNavigationStallMemoryRemainsSpeciesSpecific() {
+        var memory = new SwarmSpeciesRouteFailureMemory();
+        memory.reportFailure(SwarmAgentArchetype.ASSAULT,
+                SwarmRouteFailureCause.NAVIGATION_STALLED, A, 100);
+        memory.reportFailure(SwarmAgentArchetype.ASSAULT,
+                SwarmRouteFailureCause.NAVIGATION_STALLED, A, 120);
+        assertTrue(memory.shouldAvoid(SwarmAgentArchetype.ASSAULT,
+                SwarmRouteFailureCause.NAVIGATION_STALLED, A, 121, 2, 140));
+        assertFalse(memory.shouldAvoid(SwarmAgentArchetype.FLANKER,
+                SwarmRouteFailureCause.NAVIGATION_STALLED, A, 121, 2, 140));
+    }
+
+    @Test
     void successClearsOnlyTheMatchingArchetypeAndCell() {
         var memory = new SwarmSpeciesRouteFailureMemory();
         for (long tick : new long[]{100, 120}) {

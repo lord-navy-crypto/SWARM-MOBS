@@ -215,3 +215,7 @@ Stable role ownership is subordinate to an intentional specialization change. A 
 ### Native path-rejection recovery acceptance test
 
 A second Zombie recovery GameTest now builds a sealed, three-block-high room and sends a real Zombie toward a player outside it. The test observes two rejected native `PathNavigation.moveTo` commands, waits through the same retry backoff used in gameplay, and then checks that the server-side planner moves the Zombie from left flank to right flank and holds that role. It does not seed or fake the failure counter.
+
+### Native navigation stall memory
+
+Minecraft may accept a partial `PathNavigation` path even when the destination is unreachable. The movement goal now treats a full stuck window with insufficient physical displacement and a distant destination as a third, independent failure source: `NAVIGATION_STALLED`. It records the destination cell in the per-archetype route memory and adds one role-specific failure observation per stuck window. A budget-deferred recovery probe is not counted repeatedly on every tick; the next observation window starts fresh.

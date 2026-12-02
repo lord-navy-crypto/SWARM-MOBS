@@ -718,12 +718,13 @@ public final class SwarmCooperationGameTests {
 
 
 
+
     @PrefixGameTestTemplate(false)
     @GameTest(batch = "swarm_focused_zombie_flank_recovery",
             templateNamespace = SwarmMobs.MOD_ID,
             template = TEMPLATE,
-            timeoutTicks = 70)
-    public static void realPathNavigationRejectionsTriggerZombieFlankRecovery(
+            timeoutTicks = 90)
+    public static void nativeNavigationStallTriggersZombieFlankRecovery(
             GameTestHelper helper) {
         SwarmRuntimeGameTests.TestPlayerHandle handle =
                 SwarmRuntimeGameTests.createTickingTestPlayer(helper, GameType.SURVIVAL);
@@ -734,6 +735,8 @@ public final class SwarmCooperationGameTests {
         int previousRoleHold = SwarmConfig.ROLE_HYSTERESIS_TICKS.get();
         int previousSpecializationHold = SwarmConfig.SPECIALIZATION_MIN_HOLD_TICKS.get();
         int previousCandidateHold = SwarmConfig.SPECIALIZATION_CANDIDATE_HYSTERESIS_TICKS.get();
+        int previousStuckWindow = SwarmConfig.NAV_STUCK_WINDOW_TICKS.get();
+        int previousRecoveryDuration = SwarmConfig.NAV_RECOVERY_DURATION_TICKS.get();
         boolean previousAvoidance = SwarmConfig.NAV_OBSTACLE_AVOIDANCE_ENABLED.get();
         Runnable restore = () -> {
             SwarmConfig.ENABLED.set(previousEnabled);
@@ -742,6 +745,8 @@ public final class SwarmCooperationGameTests {
             SwarmConfig.ROLE_HYSTERESIS_TICKS.set(previousRoleHold);
             SwarmConfig.SPECIALIZATION_MIN_HOLD_TICKS.set(previousSpecializationHold);
             SwarmConfig.SPECIALIZATION_CANDIDATE_HYSTERESIS_TICKS.set(previousCandidateHold);
+            SwarmConfig.NAV_STUCK_WINDOW_TICKS.set(previousStuckWindow);
+            SwarmConfig.NAV_RECOVERY_DURATION_TICKS.set(previousRecoveryDuration);
             SwarmConfig.NAV_OBSTACLE_AVOIDANCE_ENABLED.set(previousAvoidance);
             handle.close();
         };
@@ -753,22 +758,24 @@ public final class SwarmCooperationGameTests {
             SwarmConfig.ROLE_HYSTERESIS_TICKS.set(0);
             SwarmConfig.SPECIALIZATION_MIN_HOLD_TICKS.set(200);
             SwarmConfig.SPECIALIZATION_CANDIDATE_HYSTERESIS_TICKS.set(200);
+            SwarmConfig.NAV_STUCK_WINDOW_TICKS.set(12);
+            SwarmConfig.NAV_RECOVERY_DURATION_TICKS.set(6);
             SwarmConfig.NAV_OBSTACLE_AVOIDANCE_ENABLED.set(false);
 
-            // Build a real sealed room. Vanilla PathNavigation must reject a
-            // route through the three-block perimeter; no synthetic failure
-            // counter is injected in this test.
-            for (int x = 0; x <= 4; x++) {
-                for (int z = 0; z <= 4; z++) {
+            // A one-block cage allows the native navigator to accept a
+            // partial path toward the player, but the mob cannot make the
+            // configured minimum progress or side-step out of the enclosure.
+            for (int x = 1; x <= 3; x++) {
+                for (int z = 1; z <= 3; z++) {
                     helper.setBlock(new BlockPos(x, 0, z), Blocks.STONE);
                 }
             }
             for (int y = 1; y <= 3; y++) {
-                for (int edge = 0; edge <= 4; edge++) {
-                    helper.setBlock(new BlockPos(edge, y, 0), Blocks.STONE);
-                    helper.setBlock(new BlockPos(edge, y, 4), Blocks.STONE);
-                    helper.setBlock(new BlockPos(0, y, edge), Blocks.STONE);
-                    helper.setBlock(new BlockPos(4, y, edge), Blocks.STONE);
+                for (int edge = 1; edge <= 3; edge++) {
+                    helper.setBlock(new BlockPos(edge, y, 1), Blocks.STONE);
+                    helper.setBlock(new BlockPos(edge, y, 3), Blocks.STONE);
+                    helper.setBlock(new BlockPos(1, y, edge), Blocks.STONE);
+                    helper.setBlock(new BlockPos(3, y, edge), Blocks.STONE);
                 }
             }
 
@@ -797,52 +804,46 @@ public final class SwarmCooperationGameTests {
                     .findFirst()
                     .orElse(null);
             if (goal == null || !goal.canUse()) {
-                helper.fail("Real route-rejection fixture did not activate SwarmApproachGoal");
+                helper.fail("Sealed-cage fixture did not activate SwarmApproachGoal");
                 restore.run();
                 return;
             }
-            zombie.goalSelector.removeGoal(goal);
-            goal.start();
-            if (state.navigationCommandRejections() < 1
-                    || !state.hasRecentNavigationPathFailure(
-                            SwarmRole.FLANK_LEFT, helper.getLevel().getGameTime(), 80L)) {
-                helper.fail("Minecraft PathNavigation did not reject the first sealed-room route");
-                goal.stop();
-                restore.run();
-                return;
-            }
+            // Keep the real SwarmApproachGoal active but remove competing
+            // vanilla movement goals. The entity and PathNavigation still tick.
+            zombie.goalSelector.getAvailableGoals().stream()
+                    .map(wrapped -> wrapped.getGoal())
+                    .filter(other -> other != goal)
+                    .toList()
+                    .forEach(zombie.goalSelector::removeGoal);
 
-            helper.runAfterDelay(15, () -> {
+            helper.runAfterDelay(70, () -> {
                 try {
-                    // The first rejected endpoint is now beyond the bounded
-                    // retry delay. This invokes the same native moveTo path.
-                    goal.tick();
-                    helper.runAfterDelay(2, () -> {
-                        try {
-                            long tick = helper.getLevel().getGameTime();
-                            if (state.navigationCommandRejections() < 2) {
-                                helper.fail("Second native PathNavigation rejection was not observed");
-                                return;
-                            }
-                            if (state.role() != SwarmRole.FLANK_RIGHT) {
-                                helper.fail("Two real route rejections did not reassign the Zombie: "
-                                        + state.role());
-                                return;
-                            }
-                            if (state.activeAssaultRecoveryRole(tick) != SwarmRole.FLANK_RIGHT) {
-                                helper.fail("Native-route recovery lease was not retained");
-                                return;
-                            }
-                            helper.succeed();
-                        } finally {
-                            goal.stop();
-                            restore.run();
-                        }
-                    });
-                } catch (RuntimeException | Error exception) {
-                    goal.stop();
+                    long tick = helper.getLevel().getGameTime();
+                    if (!state.hasRecentNavigationPathFailure(
+                            SwarmRole.FLANK_LEFT, tick, 80L)) {
+                        helper.fail("Native no-progress window did not become a route failure; "
+                                + "rejections=" + state.navigationCommandRejections()
+                                + ", role=" + state.role());
+                        return;
+                    }
+                    if (SwarmRouteFailureRegistry.size(helper.getLevel(),
+                            SwarmAgentArchetype.ASSAULT, tick) == 0) {
+                        helper.fail("Native navigation stall was not stored in species route memory");
+                        return;
+                    }
+                    if (state.role() != SwarmRole.FLANK_RIGHT) {
+                        helper.fail("Repeated native navigation stalls did not reassign the Zombie: "
+                                + state.role() + ", rejections="
+                                + state.navigationCommandRejections());
+                        return;
+                    }
+                    if (state.activeAssaultRecoveryRole(tick) != SwarmRole.FLANK_RIGHT) {
+                        helper.fail("Native-stall recovery role lease was not retained");
+                        return;
+                    }
+                    helper.succeed();
+                } finally {
                     restore.run();
-                    throw exception;
                 }
             });
         } catch (RuntimeException | Error exception) {
@@ -850,6 +851,7 @@ public final class SwarmCooperationGameTests {
             throw exception;
         }
     }
+
 
     @PrefixGameTestTemplate(false)
     @GameTest(batch = "swarm_focused_zombie_flank_recovery",

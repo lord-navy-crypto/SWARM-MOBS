@@ -1268,13 +1268,27 @@ public final class SwarmApproachGoal extends Goal {
 
         if (moved < SwarmConfig.NAV_STUCK_MIN_PROGRESS.get()
                 && remaining > Math.max(1.5, SwarmConfig.NAV_STUCK_MIN_PROGRESS.get() * 2.0)) {
+            // A native path can be accepted even when it is only a partial
+            // path. Physical no-progress over the full stuck window is a
+            // separate, real failure signal from moveTo rejection.
+            BlockPos stalledCell = BlockPos.containing(
+                    state.destinationX(), mob.getY(), state.destinationZ());
+            SwarmRouteFailureRegistry.reportFailure(level,
+                    SwarmAgentProfiles.profile(mob).archetype(),
+                    SwarmRouteFailureCause.NAVIGATION_STALLED,
+                    stalledCell, gameTick);
+            state.recordNavigationPathFailure(gameTick, state.role());
+
             var recovery = chooseRecoveryWaypoint(
                     level,
                     new Vec2(mob.getX(), mob.getZ()),
                     new Vec2(state.destinationX(), state.destinationZ())
             );
             if (recovery == null) {
-                // Budget deferral is not an unreachable path or a failed plan.
+                // The stall itself is real even when the recovery probe is
+                // budget-deferred. Start a fresh sample instead of counting
+                // the same stationary interval again on every tick.
+                resetProgressSample();
                 return;
             }
             state.recordRecoveryPlanning(recovery.active());
