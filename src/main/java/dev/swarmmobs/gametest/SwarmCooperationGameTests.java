@@ -4,6 +4,7 @@ import dev.swarmmobs.SwarmMobs;
 import dev.swarmmobs.agent.SwarmAgentProfiles;
 import dev.swarmmobs.algorithm.SwarmRouteFailureCause;
 import dev.swarmmobs.algorithm.SwarmRouteFailureRegistry;
+import dev.swarmmobs.agent.SwarmAgentArchetype;
 import dev.swarmmobs.agent.SwarmAgentState;
 import dev.swarmmobs.agent.SwarmNavigationMode;
 import dev.swarmmobs.agent.SwarmRole;
