@@ -13,7 +13,7 @@ class HerdAlertSignalsTest {
         assertTrue(signals.isActive(id(1), 100));
         assertTrue(signals.isActive(id(1), 139));
         assertFalse(signals.isActive(id(1), 140));
-        assertEquals(0, signals.size());
+        assertEquals(0, signals.size(140));
     }
 
     @Test void republishingRefreshesSignalAndMovesItToNewestPosition() {
