@@ -26,7 +26,10 @@ public final class SwarmSpiderFlankBalancePolicy {
         }
         if (roleInitialized && (current == SwarmRole.FLANK_LEFT
                 || current == SwarmRole.FLANK_RIGHT)) {
-            return current;
+            // A stable specialization change is intentional; otherwise keep
+            // the established flank despite local peer roster churn.
+            return initialCandidate == null || initialCandidate == current
+                    ? current : initialCandidate;
         }
         return choose(self, initialCandidate, sameTargetSpiders, true);
     }

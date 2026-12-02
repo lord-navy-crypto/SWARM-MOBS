@@ -207,3 +207,7 @@ Ordinary Spider lane balancing now uses the configured role hysteresis instead o
 ### Stable tactical role ownership
 
 Ordinary peer arrivals/departures no longer cause already assigned Spider flankers to swap sides. An established Zombie front anchor or healthy flank is also retained; a Zombie only leaves a flank when a healthy Spider now occupies that exact side, and then it moves to the opposite side only if that side is genuinely vacant. Ordinary role allocation uses the full configured hysteresis; only an observed failed-navigation recovery uses the shorter urgent window. This makes the assignment decentralized but sticky rather than recomputing every mob's identity from a changing local roster.
+
+### Role lease correctness follow-up
+
+Stable role ownership is subordinate to an intentional specialization change. A Zombie whose flank is covered by a healthy Spider yields that lane, but only the lowest-UUID eligible Zombie on the displaced side may claim the newly vacant opposite flank; peers fall back to rear pressure rather than piling into one lane.

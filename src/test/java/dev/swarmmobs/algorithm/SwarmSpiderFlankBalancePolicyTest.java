@@ -18,26 +18,7 @@ class SwarmSpiderFlankBalancePolicyTest {
         assertEquals(SwarmRole.FLANK_RIGHT,
                 SwarmSpiderFlankBalancePolicy.choose(B,SwarmRole.FLANK_LEFT,
                         List.of(A),true));
-    
-    @Test void establishedSpiderFlankSurvivesPeerArrivalAndDeparture() {
-        assertEquals(SwarmRole.FLANK_LEFT,
-                SwarmSpiderFlankBalancePolicy.chooseStable(A, SwarmRole.FLANK_LEFT,
-                        SwarmRole.FLANK_RIGHT, List.of(B, C), true, true));
-        assertEquals(SwarmRole.FLANK_RIGHT,
-                SwarmSpiderFlankBalancePolicy.chooseStable(B, SwarmRole.FLANK_RIGHT,
-                        SwarmRole.FLANK_LEFT, List.of(), true, true));
     }
-
-    @Test void newSpiderStillUsesDeterministicInitialLaneAssignment() {
-        assertEquals(SwarmRole.FLANK_LEFT,
-                SwarmSpiderFlankBalancePolicy.chooseStable(A, SwarmRole.CHASER,
-                        SwarmRole.CHASER, List.of(B), true, false));
-        assertEquals(SwarmRole.FLANK_RIGHT,
-                SwarmSpiderFlankBalancePolicy.chooseStable(B, SwarmRole.CHASER,
-                        SwarmRole.CHASER, List.of(A), true, false));
-    }
-
-}
 
     @Test void threeSpidersAlternateLocalCoverageDeterministically() {
         assertEquals(SwarmRole.FLANK_LEFT,
@@ -74,4 +55,29 @@ class SwarmSpiderFlankBalancePolicyTest {
                 SwarmSpiderFlankBalancePolicy.choose(B,SwarmRole.FLANK_LEFT,
                         null,true));
     }
+
+    @Test void establishedSpiderFlankSurvivesPeerArrivalAndDeparture() {
+        assertEquals(SwarmRole.FLANK_LEFT,
+                SwarmSpiderFlankBalancePolicy.chooseStable(A, SwarmRole.FLANK_LEFT,
+                        SwarmRole.FLANK_LEFT, List.of(B, C), true, true));
+        assertEquals(SwarmRole.FLANK_RIGHT,
+                SwarmSpiderFlankBalancePolicy.chooseStable(B, SwarmRole.FLANK_RIGHT,
+                        SwarmRole.FLANK_RIGHT, List.of(), true, true));
+    }
+
+    @Test void stableSpecializationChangeCanStillReplaceSpiderRole() {
+        assertEquals(SwarmRole.REAR_PRESSURE,
+                SwarmSpiderFlankBalancePolicy.chooseStable(A, SwarmRole.FLANK_LEFT,
+                        SwarmRole.REAR_PRESSURE, List.of(), true, true));
+    }
+
+    @Test void newSpiderStillUsesDeterministicInitialLaneAssignment() {
+        assertEquals(SwarmRole.FLANK_LEFT,
+                SwarmSpiderFlankBalancePolicy.chooseStable(A, SwarmRole.CHASER,
+                        SwarmRole.CHASER, List.of(B), true, false));
+        assertEquals(SwarmRole.FLANK_RIGHT,
+                SwarmSpiderFlankBalancePolicy.chooseStable(B, SwarmRole.CHASER,
+                        SwarmRole.CHASER, List.of(A), true, false));
+    }
+
 }

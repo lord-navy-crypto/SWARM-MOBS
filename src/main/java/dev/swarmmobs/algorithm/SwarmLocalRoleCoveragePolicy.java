@@ -119,6 +119,9 @@ public final class SwarmLocalRoleCoveragePolicy {
 
         SwarmRole held = currentRole == null ? baseline : currentRole;
         if (held == null) held = SwarmRole.CHASER;
+        // A changed specialization/task role is an intentional new candidate;
+        // the assignment lease/hysteresis layer decides when it can commit.
+        if (baseline != null && baseline != held) return candidate;
         if (held == SwarmRole.CHASER) {
             return new Coverage(held, false, false, candidate.availableAssaults());
         }
@@ -130,6 +133,7 @@ public final class SwarmLocalRoleCoveragePolicy {
                 ? SwarmRole.FLANK_RIGHT : SwarmRole.FLANK_LEFT;
         boolean currentCoveredBySpider = false;
         boolean oppositeCovered = false;
+        boolean lowerIdAssaultStillOnCurrentSide = false;
         for (Member member : nearby) {
             if (member == null || member.id() == null
                     || member.id().equals(selfId)
@@ -138,15 +142,17 @@ public final class SwarmLocalRoleCoveragePolicy {
             if (member.archetype() == SwarmAgentArchetype.FLANKER) {
                 if (member.role() == held) currentCoveredBySpider = true;
                 if (member.role() == opposite) oppositeCovered = true;
-            } else if (member.archetype() == SwarmAgentArchetype.ASSAULT
-                    && member.role() == opposite) {
-                oppositeCovered = true;
+            } else if (member.archetype() == SwarmAgentArchetype.ASSAULT) {
+                if (member.role() == opposite) oppositeCovered = true;
+                if (member.role() == held && member.id().compareTo(selfId) < 0) {
+                    lowerIdAssaultStillOnCurrentSide = true;
+                }
             }
         }
         if (!currentCoveredBySpider) {
             return new Coverage(held, false, false, candidate.availableAssaults());
         }
-        if (oppositeCovered) {
+        if (oppositeCovered || lowerIdAssaultStillOnCurrentSide) {
             return new Coverage(SwarmRole.REAR_PRESSURE, false, false,
                     candidate.availableAssaults());
         }
