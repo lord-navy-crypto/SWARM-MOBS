@@ -9,6 +9,8 @@ import dev.swarmmobs.agent.SwarmZombieVariant;
 import dev.swarmmobs.config.SwarmConfig;
 import dev.swarmmobs.data.SwarmAttachments;
 import dev.swarmmobs.goal.SwarmApproachGoal;
+import dev.swarmmobs.algorithm.SwarmCrowdWaypointWorldPolicy;
+import dev.swarmmobs.algorithm.SwarmCombatPlanner.Vec2;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -31,6 +33,49 @@ public final class SwarmCooperationGameTests {
     private static final String TEMPLATE = "empty5x4x5";
 
     private SwarmCooperationGameTests() {}
+
+    @PrefixGameTestTemplate(false)
+    @GameTest(batch = "swarm_focused_navigation",
+            templateNamespace = SwarmMobs.MOD_ID,
+            template = TEMPLATE,
+            timeoutTicks = 40)
+    public static void tacticalSideStepRequiresContinuousTerrain(GameTestHelper helper) {
+        for (int x = 1; x <= 4; x++) {
+            helper.setBlock(new BlockPos(x, 0, 2), Blocks.STONE);
+            helper.setBlock(new BlockPos(x, 1, 2), Blocks.AIR);
+            helper.setBlock(new BlockPos(x, 2, 2), Blocks.AIR);
+        }
+
+        Vec3 startWorld = helper.absoluteVec(new Vec3(1.5, 1.0, 2.5));
+        Vec3 endWorld = helper.absoluteVec(new Vec3(4.0, 1.0, 2.5));
+        Vec2 start = new Vec2(startWorld.x, startWorld.z);
+        Vec2 end = new Vec2(endWorld.x, endWorld.z);
+
+        if (!SwarmCrowdWaypointWorldPolicy.locallyTraversableCorridor(
+                helper.getLevel(), startWorld.y, start, end)) {
+            helper.fail("Clear, supported lateral corridor was rejected");
+            return;
+        }
+
+        // A passable endpoint is not enough: an intermediate wall must
+        // invalidate the short tactical side-step.
+        helper.setBlock(new BlockPos(3, 1, 2), Blocks.STONE);
+        if (SwarmCrowdWaypointWorldPolicy.locallyTraversableCorridor(
+                helper.getLevel(), startWorld.y, start, end)) {
+            helper.fail("Corridor crossed an intermediate solid block");
+            return;
+        }
+
+        helper.setBlock(new BlockPos(3, 1, 2), Blocks.AIR);
+        helper.setBlock(new BlockPos(4, 0, 2), Blocks.AIR);
+        if (SwarmCrowdWaypointWorldPolicy.locallyTraversableCorridor(
+                helper.getLevel(), startWorld.y, start, end)) {
+            helper.fail("Corridor accepted a candidate with missing floor support");
+            return;
+        }
+
+        helper.succeed();
+    }
 
     @PrefixGameTestTemplate(false)
     @GameTest(batch = "swarm_focused_navigation",

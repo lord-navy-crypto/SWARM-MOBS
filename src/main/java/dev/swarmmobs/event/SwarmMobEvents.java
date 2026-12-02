@@ -1108,7 +1108,7 @@ public final class SwarmMobEvents {
                     boolean leftSafe = SwarmCrowdWaypointWorldPolicy.locallyTraversableCorridor(
                                 level, mob.getY(), plannedDestination, possibilities.left());
                     boolean rightSafe = SwarmCrowdWaypointWorldPolicy.locallyTraversableCorridor(
-                                level, mob.getY(), plannedDestination, possibilities.right()));
+                                level, mob.getY(), plannedDestination, possibilities.right());
                     if (mob instanceof Skeleton) {
                         List<Vec2> nearFront = tacticalNeighbors.stream()
                                 .filter(peer -> peer instanceof Zombie

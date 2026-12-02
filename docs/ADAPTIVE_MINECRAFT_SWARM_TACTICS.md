@@ -117,5 +117,6 @@ before adopting it. The probe is capped at 4 blocks, uses at most 7 sample
 points at 0.75-block spacing, and checks only already-loaded blocks at the
 mob's current feet height. A failed or over-budget probe rejects only the
 optional side-step; the original destination and vanilla navigation remain
-available. This is a conservative local safety filter, not a replacement
+available. A focused server GameTest also verifies that an intermediate wall
+and a missing floor each invalidate an otherwise clear candidate endpoint. This is a conservative local safety filter, not a replacement
 for Minecraft PathNavigation or a full terrain path search.
