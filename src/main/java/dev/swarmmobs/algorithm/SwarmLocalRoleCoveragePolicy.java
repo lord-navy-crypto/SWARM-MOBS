@@ -3,9 +3,7 @@ package dev.swarmmobs.algorithm;
 import dev.swarmmobs.agent.SwarmAgentArchetype;
 import dev.swarmmobs.agent.SwarmRole;
 import dev.swarmmobs.agent.SwarmTaskType;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -41,9 +39,13 @@ public final class SwarmLocalRoleCoveragePolicy {
         // determines which flank is actually covered right now.
         boolean leftCovered = false;
         boolean rightCovered = false;
-        Set<UUID> assaultIds = new HashSet<>();
-        assaultIds.add(selfId);
-        for (Member member : nearby) {
+        // The local roster is already capped by the sensing budget (normally
+        // 12). Deduplicate eligible Assault UUIDs with a bounded scan instead
+        // of allocating a HashSet for every mob on every planning update.
+        int rank = 0;
+        int availableAssaults = 1; // this agent
+        for (int i = 0; i < nearby.size(); i++) {
+            Member member = nearby.get(i);
             if (member == null || member.id() == null
                     || member.id().equals(selfId)) continue;
             if (member.archetype() == SwarmAgentArchetype.FLANKER
@@ -52,18 +54,23 @@ public final class SwarmLocalRoleCoveragePolicy {
                 if (member.role() == SwarmRole.FLANK_RIGHT) rightCovered = true;
             } else if (member.archetype() == SwarmAgentArchetype.ASSAULT
                     && !isCommittedWorker(member.task())) {
-                assaultIds.add(member.id());
+                boolean duplicate = false;
+                for (int prior = 0; prior < i; prior++) {
+                    Member earlier = nearby.get(prior);
+                    if (earlier != null && member.id().equals(earlier.id())
+                            && earlier.archetype() == SwarmAgentArchetype.ASSAULT
+                            && !isCommittedWorker(earlier.task())) {
+                        duplicate = true;
+                        break;
+                    }
+                }
+                if (!duplicate) {
+                    availableAssaults++;
+                    if (member.id().compareTo(selfId) < 0) rank++;
+                }
             }
         }
         if (leftCovered && rightCovered) return ordinary;
-
-        // UUID rank is independent of neighbor iteration order. Counting the
-        // preceding IDs avoids sorting a temporary roster for every mob.
-        int rank = 0;
-        for (UUID id : assaultIds) {
-            if (id.compareTo(selfId) < 0) rank++;
-        }
-        int availableAssaults = assaultIds.size();
         if (availableAssaults < 2) return ordinary;
 
         // Keep one eligible Zombie attacking from the front. Next eligible

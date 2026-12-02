@@ -18,30 +18,31 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Locale;
 
 /** Moving, real-entity load fixtures. No zero-speed actors or synthetic path results. */
 public final class SwarmMovementScaleGameTests {
     private static final String TEMPLATE = "empty32x4x32";
-    private static final int SAMPLE_TICKS = 80;
+    private static final int SAMPLE_TICKS = 200;
 
     @PrefixGameTestTemplate(false)
     @GameTest(batch = "swarm_live_scale_20", templateNamespace = SwarmMobs.MOD_ID,
-            template = TEMPLATE, timeoutTicks = 120)
+            template = TEMPLATE, timeoutTicks = 240)
     public static void liveTwentyMobNavigation(GameTestHelper helper) {
         runScale(helper, 20);
     }
 
     @PrefixGameTestTemplate(false)
     @GameTest(batch = "swarm_live_scale_50", templateNamespace = SwarmMobs.MOD_ID,
-            template = TEMPLATE, timeoutTicks = 120)
+            template = TEMPLATE, timeoutTicks = 240)
     public static void liveFiftyMobNavigation(GameTestHelper helper) {
         runScale(helper, 50);
     }
 
     @PrefixGameTestTemplate(false)
     @GameTest(batch = "swarm_live_scale_100", templateNamespace = SwarmMobs.MOD_ID,
-            template = TEMPLATE, timeoutTicks = 120)
+            template = TEMPLATE, timeoutTicks = 240)
     public static void liveHundredMobNavigation(GameTestHelper helper) {
         runScale(helper, 100);
     }
@@ -101,16 +102,21 @@ public final class SwarmMovementScaleGameTests {
                     long queries = 0, rejections = 0, roleChanges = 0;
                     long acceptedCommands = 0, arrivedWaypoints = 0;
                     double totalDisplacement = 0.0;
+                    Map<String, SpeciesMetrics> bySpecies = new java.util.TreeMap<>();
                     for (int i = 0; i < mobs.size(); i++) {
                         PathfinderMob mob = mobs.get(i);
                         SwarmAgentState state = mob.getData(SwarmAttachments.AGENT_STATE.get());
                         Vec3 start = starts.get(i);
+                        SpeciesMetrics species = bySpecies.computeIfAbsent(
+                                mob.getType().toString(), ignored -> new SpeciesMetrics());
+                        species.total++;
                         double displacement = Math.hypot(mob.getX() - start.x, mob.getZ() - start.z);
-                        if (displacement > 0.75) moved++;
+                        if (displacement > 0.75) { moved++; species.moved++; }
                         totalDisplacement += displacement;
-                        if (mob.isAlive()) alive++;
-                        if (player.getUUID().equals(state.targetId())) targeted++;
-                        if (mob.isAlive() && !mob.getNavigation().isDone()) activeNavigation++;
+                        species.displacement += displacement;
+                        if (mob.isAlive()) { alive++; species.alive++; }
+                        if (player.getUUID().equals(state.targetId())) { targeted++; species.targeted++; }
+                        if (mob.isAlive() && !mob.getNavigation().isDone()) { activeNavigation++; species.activeNavigation++; }
                         if (mob.isAlive() && state.hasDestination()
                                 && Math.hypot(mob.getX() - state.destinationX(),
                                         mob.getZ() - state.destinationZ()) <= 1.5) {
@@ -122,8 +128,11 @@ public final class SwarmMovementScaleGameTests {
                         roleChanges += state.roleReassignmentCount();
                         acceptedCommands += state.waypointExecution().acceptedCommands();
                         arrivedWaypoints += state.waypointExecution().arrivedWaypoints();
+                        species.accepted += state.waypointExecution().acceptedCommands();
+                        species.arrivals += state.waypointExecution().arrivedWaypoints();
                     }
                     var budgetAfter = SwarmPathBudgetRegistry.snapshot(level);
+                    String tickReport = ServerTickSampler.report(server);
                     ServerTickSampler.stop(server);
                     System.out.printf(Locale.ROOT,
                             "SWARM_LIVE_SCALE mobs=%d ticks=%d alive=%d moved=%d targeted=%d activeNavigation=%d nearCurrentPlan=%d meanDisplacement=%.3f maxNeighborsAtSample=%d pathEvidenceQueries=%d commandRejections=%d roleChanges=%d acceptedCommands=%d arrivedWaypoints=%d levelGranted=%d levelDeferred=%d%n",
@@ -132,7 +141,12 @@ public final class SwarmMovementScaleGameTests {
                             queries, rejections, roleChanges, acceptedCommands, arrivedWaypoints,
                             budgetAfter.reservationsGranted() - budgetBefore.reservationsGranted(),
                             budgetAfter.reservationsDeferred() - budgetBefore.reservationsDeferred());
-                    System.out.println("SWARM_LIVE_SCALE " + count + " " + ServerTickSampler.report(server));
+                    System.out.println("SWARM_LIVE_SCALE " + count + " " + tickReport);
+                    bySpecies.forEach((name, sample) -> System.out.printf(Locale.ROOT,
+                            "SWARM_SPECIES mobs=%s count=%d alive=%d moved=%d targeted=%d activeNavigation=%d meanDisplacement=%.3f acceptedCommands=%d arrivedWaypoints=%d%n",
+                            name, sample.total, sample.alive, sample.moved, sample.targeted,
+                            sample.activeNavigation, sample.displacement / sample.total,
+                            sample.accepted, sample.arrivals));
 
                     // Smoke-test physical movement and local neighbor bounds.
                     // Near-current-plan is not proof of completion of a historical plan.
@@ -162,6 +176,12 @@ public final class SwarmMovementScaleGameTests {
             cleanup.run();
             throw exception;
         }
+    }
+
+    private static final class SpeciesMetrics {
+        int total, alive, moved, targeted, activeNavigation;
+        long accepted, arrivals;
+        double displacement;
     }
 
     private SwarmMovementScaleGameTests() {}

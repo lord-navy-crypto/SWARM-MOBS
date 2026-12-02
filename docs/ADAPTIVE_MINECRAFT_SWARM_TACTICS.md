@@ -183,3 +183,7 @@ Focused NeoForge GameTests now include distinct 20/50/100 entity fixtures in a g
 ### Physical waypoint completion telemetry
 
 The native moveTo acceptance and measured physical arrival are separate counters. The execution tracker observes the mob's real XYZ position after a command has been accepted, counts a matching waypoint once per episode, and clears obsolete pending waypoints on goal/target resets or rejection. It does not query pathfinders or alter combat eligibility. The 20/50/100 fixtures emit both counters; an arrival within the configured local tolerance is not equivalent to tactical success. This is an acceptance and debugging foundation, not a claim that every requested encounter behavior has been implemented.
+
+### Scale-test instrumentation and hot-path allocation reduction
+
+The live 20/50/100 fixtures now run 200 ticks rather than 80, print the tick-sampler snapshot while the sampler is still active, and emit per-species movement/navigation/arrival counters. This makes it easier to distinguish a fast-moving Zombie cohort from a stalled Skeleton cohort. The combat planner's alignment calculation no longer allocates a temporary list each planning update and ignores non-finite velocity samples. The bounded local role-coverage roster now deduplicates eligible Assault IDs with a small scan rather than allocating a HashSet per agent update. These are allocation reductions by code inspection; no measured CPU saving is claimed until a before/after controlled benchmark is run.

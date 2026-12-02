@@ -263,34 +263,35 @@ public final class SwarmCombatPlanner {
             return new Vec2(0.0, 0.0);
         }
 
-        List<Vec2> moving = new ArrayList<>();
+        // Accumulate normalized headings directly. This is called once per
+        // active agent plan, so avoid a temporary ArrayList per mob per plan.
+        double x = 0.0;
+        double z = 0.0;
+        int movingCount = 0;
         for (Vec2 velocity : neighborVelocities) {
-            if (velocity != null && velocity.length() >= EPS) {
-                moving.add(velocity);
+            if (velocity == null || !Double.isFinite(velocity.x())
+                    || !Double.isFinite(velocity.z())) continue;
+            double length = velocity.length();
+            if (!Double.isFinite(length) || length < EPS) continue;
+            x += velocity.x() / length;
+            z += velocity.z() / length;
+            movingCount++;
+        }
+
+        if (movingCount == 0) return new Vec2(0.0, 0.0);
+
+        Vec2 desiredDirection = new Vec2(
+                x / movingCount, z / movingCount).normalized();
+        Vec2 currentDirection = new Vec2(0.0, 0.0);
+        if (selfVelocity != null && Double.isFinite(selfVelocity.x())
+                && Double.isFinite(selfVelocity.z())) {
+            double currentLength = selfVelocity.length();
+            if (Double.isFinite(currentLength) && currentLength >= EPS) {
+                currentDirection = selfVelocity.scale(1.0 / currentLength);
             }
         }
 
-        if (moving.isEmpty()) {
-            return new Vec2(0.0, 0.0);
-        }
-
-        double x = 0.0;
-        double z = 0.0;
-        for (Vec2 velocity : moving) {
-            Vec2 direction = velocity.normalized();
-            x += direction.x();
-            z += direction.z();
-        }
-
-        Vec2 desiredDirection = new Vec2(x / moving.size(), z / moving.size()).normalized();
-        Vec2 currentDirection = selfVelocity == null
-                ? new Vec2(0.0, 0.0)
-                : selfVelocity.normalized();
-
-        if (currentDirection.length() < EPS) {
-            return desiredDirection;
-        }
-
+        if (currentDirection.length() < EPS) return desiredDirection;
         return desiredDirection.subtract(currentDirection);
     }
 
