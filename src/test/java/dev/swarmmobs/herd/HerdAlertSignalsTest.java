@@ -29,7 +29,7 @@ class HerdAlertSignalsTest {
         var signals = new HerdAlertSignals();
         for (int i = 0; i <= HerdAlertSignals.MAX_SIGNALS; i++)
             signals.publish(id(i), 100, 40);
-        assertEquals(HerdAlertSignals.MAX_SIGNALS, signals.size(140));
+        assertEquals(HerdAlertSignals.MAX_SIGNALS, signals.size(100));
         assertFalse(signals.isActive(id(0), 100));
         assertTrue(signals.isActive(id(1), 100));
     }
