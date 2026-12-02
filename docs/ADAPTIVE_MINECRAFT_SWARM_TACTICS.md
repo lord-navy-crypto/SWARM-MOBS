@@ -138,8 +138,9 @@ navigation, attack behavior or path-query budgets.
 
 A flank is no longer counted as covered merely because a Spider still carries
 the FLANK_LEFT or FLANK_RIGHT label. Two consecutive rejected Minecraft PLAN
-commands for the same role within 80 ticks mark that member's current flank
-as temporarily unavailable. Nearby same-target assault members use the
+commands on distinct game ticks for the same role within 80 ticks mark that
+member's current flank as temporarily unavailable. Duplicate callbacks in
+one tick do not inflate the streak. Nearby same-target assault members use the
 existing deterministic UUID-ranked coverage rule to fill the vacancy. One
 rejection is insufficient, a successful PLAN clears the streak, and target
 or movement-episode changes clear the role-specific feedback. This adds no

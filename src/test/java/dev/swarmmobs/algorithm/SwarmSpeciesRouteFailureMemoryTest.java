@@ -65,10 +65,12 @@ class SwarmSpeciesRouteFailureMemoryTest {
 
         for (var archetype : SwarmAgentArchetype.values()) {
             for (int i = 0; i < SwarmRouteFailureMemory.MAX_ENTRIES + 100; i++) {
-                memory.reportFailure(archetype, i + 1L, 1_000L + i);
+                // Distinct positions at one tick exercise the LRU size cap
+                // without allowing the expiry window to prune the fixture.
+                memory.reportFailure(archetype, i + 1L, 1_000L);
             }
-            assertTrue(memory.size(archetype, 10_000L)
-                    <= SwarmRouteFailureMemory.MAX_ENTRIES);
+            assertEquals(SwarmRouteFailureMemory.MAX_ENTRIES,
+                    memory.size(archetype, 1_000L));
         }
         assertTrue(memory.size(10_000L) <= SwarmSpeciesRouteFailureMemory.MAX_TOTAL_ENTRIES);
     }

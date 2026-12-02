@@ -628,9 +628,7 @@ public final class SwarmApproachGoal extends Goal {
                     SwarmAgentProfiles.profile(mob).archetype(),
                     BlockPos.containing(navigationX, navigationY, navigationZ));
         }
-        if (navigationMode == SwarmNavigationMode.PLAN) {
-            state.clearRecentNavigationPathFailure();
-        }
+        state.clearRecentNavigationPathFailure();
         commandIssued = true;
         lastCommandTick = now;
         lastCommandX = navigationX;

@@ -902,9 +902,12 @@ public final class SwarmAgentState {
      */
     public void recordNavigationPathFailure(long tick, SwarmRole failedRole) {
         if (tick < 0 || failedRole == null) return;
+        if (navigationPathFailureTick != Long.MIN_VALUE
+                && tick <= navigationPathFailureTick) {
+            return;
+        }
         if (navigationPathFailureRole == failedRole
                 && navigationPathFailureTick != Long.MIN_VALUE
-                && tick >= navigationPathFailureTick
                 && tick - navigationPathFailureTick <= 80L) {
             navigationPathFailureStreak = Math.min(8, navigationPathFailureStreak + 1);
         } else {
