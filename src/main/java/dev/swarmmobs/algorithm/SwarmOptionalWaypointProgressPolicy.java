@@ -15,9 +15,18 @@ public final class SwarmOptionalWaypointProgressPolicy {
     public static final double WAYPOINT_CHANGE_BLOCKS = 1.5;
 
     public enum Decision { RESET, WAIT, PROGRESS, ARRIVED, STALLED }
-    // Larger than the command policy's 0.25-block replan threshold to
-    // allow tiny floating-point differences, but never an old destination.
-    public static final double MATCHED_PATH_TOLERANCE = 0.35;
+    // Match the active command's half-block jitter allowance. Evidence
+    // itself is measured against the accepted command, not the proposal.
+    public static final double MATCHED_PATH_TOLERANCE = 0.5;
+    private static final double SAMPLE_ANCHOR_TOLERANCE = 0.35;
+
+    /** Reissuing the same native waypoint must not restart the watchdog. */
+    public static boolean needsNewSample(long tick, long sampleTick,
+            boolean sameMovementKind, double anchorShift) {
+        return sampleTick == Long.MIN_VALUE || tick < sampleTick
+                || !sameMovementKind || !Double.isFinite(anchorShift)
+                || anchorShift < 0.0 || anchorShift > SAMPLE_ANCHOR_TOLERANCE;
+    }
 
     /**
      * A measured stall is evidence about the command that Minecraft

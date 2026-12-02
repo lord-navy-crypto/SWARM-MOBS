@@ -365,23 +365,28 @@ public final class SwarmApproachGoal extends Goal {
             resetOptionalProgressSample();
             return false;
         }
-        double remaining = Math.hypot(x - mob.getX(), z - mob.getZ());
+        // Compare both ends of the observation against one physical command
+        // anchor. A refresh of that same command cannot postpone the sample.
+        x = lastCommandX;
+        z = lastCommandZ;
         long tick = level.getGameTime();
         double shifted = Math.hypot(x - optionalSampleWaypointX,
                 z - optionalSampleWaypointZ);
-        if (optionalSampleTick == Long.MIN_VALUE
-                || optionalSampleSkeleton != skeleton
-                || lastCommandTick > optionalSampleTick) {
-            beginOptionalProgressSample(tick, x, z, remaining, skeleton);
+        if (SwarmOptionalWaypointProgressPolicy.needsNewSample(
+                tick, optionalSampleTick, optionalSampleSkeleton == skeleton, shifted)) {
+            beginOptionalProgressSample(tick, x, z,
+                    Math.hypot(x - mob.getX(), z - mob.getZ()), skeleton);
             return false;
         }
-
+        double remaining = Math.hypot(optionalSampleWaypointX - mob.getX(),
+                optionalSampleWaypointZ - mob.getZ());
         var decision = SwarmOptionalWaypointProgressPolicy.assess(
                 tick, optionalSampleTick, optionalSampleDistance, remaining,
                 shifted, mob.getNavigation().isDone());
         if (decision == SwarmOptionalWaypointProgressPolicy.Decision.RESET
                 || decision == SwarmOptionalWaypointProgressPolicy.Decision.PROGRESS) {
-            beginOptionalProgressSample(tick, x, z, remaining, skeleton);
+            beginOptionalProgressSample(tick, x, z,
+                    Math.hypot(x - mob.getX(), z - mob.getZ()), skeleton);
             return false;
         }
         if (decision == SwarmOptionalWaypointProgressPolicy.Decision.ARRIVED) {

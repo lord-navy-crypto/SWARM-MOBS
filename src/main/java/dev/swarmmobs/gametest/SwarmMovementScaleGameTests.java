@@ -48,7 +48,26 @@ public final class SwarmMovementScaleGameTests {
         runScale(helper, 100);
     }
 
+    @PrefixGameTestTemplate(false)
+    @GameTest(batch = "swarm_live_endurance_100", templateNamespace = SwarmMobs.MOD_ID,
+            template = TEMPLATE, timeoutTicks = 1260)
+    public static void liveHundredMobMovingTargetEndurance(GameTestHelper helper) {
+        runScale(helper, 100, 1200, true);
+    }
+
+    @PrefixGameTestTemplate(false)
+    @GameTest(batch = "swarm_live_dense_200", templateNamespace = SwarmMobs.MOD_ID,
+            template = TEMPLATE, timeoutTicks = 660)
+    public static void liveTwoHundredMobDenseNavigation(GameTestHelper helper) {
+        runScale(helper, 200, 600, true);
+    }
+
     private static void runScale(GameTestHelper helper, int count) {
+        runScale(helper, count, SAMPLE_TICKS, false);
+    }
+
+    private static void runScale(GameTestHelper helper, int count, int sampleTicks,
+            boolean movingTarget) {
         var level = helper.getLevel();
         var server = level.getServer();
         boolean enabled = SwarmConfig.ENABLED.get();
@@ -79,8 +98,9 @@ public final class SwarmMovementScaleGameTests {
             player.setInvulnerable(true);
 
             for (int i = 0; i < count; i++) {
-                int x = 7 + (i % 10) * 2;
-                int z = 11 + (i / 10) * 2;
+                int columns = count > 100 ? 20 : 10;
+                int x = count > 100 ? 3 + i % columns : 7 + (i % columns) * 2;
+                int z = 11 + (i / columns) * 2;
                 BlockPos spawn = new BlockPos(x, 1, z);
                 PathfinderMob mob = switch (i % 4) {
                     case 0 -> helper.spawn(EntityType.ZOMBIE, spawn);
@@ -97,7 +117,28 @@ public final class SwarmMovementScaleGameTests {
             var budgetBefore = SwarmPathBudgetRegistry.snapshot(level);
             var commandBefore = SwarmNavigationCommandTelemetry.snapshot(level);
             ServerTickSampler.start(server);
-            helper.runAfterDelay(SAMPLE_TICKS, () -> {
+            if (movingTarget) {
+                // Fixed in-arena waypoints keep the player on the floor.
+                // These are real player positions, not synthetic observations.
+                double[][] points = {{25.5, 5.5}, {25.5, 25.5},
+                        {5.5, 25.5}, {5.5, 5.5}};
+                for (int t = 100; t < sampleTicks; t += 100) {
+                    final int at = t;
+                    final double[] point = points[(t / 100 - 1) % points.length];
+                    helper.runAfterDelay(at, () -> {
+                        Vec3 next = helper.absoluteVec(new Vec3(point[0], 1.0, point[1]));
+                        player.setPos(next.x, next.y, next.z);
+                        long living = mobs.stream().filter(PathfinderMob::isAlive).count();
+                        long tracking = mobs.stream().filter(PathfinderMob::isAlive)
+                                .filter(mob -> player.getUUID().equals(mob.getData(
+                                        SwarmAttachments.AGENT_STATE.get()).targetId())).count();
+                        System.out.printf(Locale.ROOT,
+                                "SWARM_ENDURANCE_CHECKPOINT mobs=%d tick=%d alive=%d tracking=%d%n",
+                                count, at, living, tracking);
+                    });
+                }
+            }
+            helper.runAfterDelay(sampleTicks, () -> {
                 try {
                     int alive = 0, moved = 0, targeted = 0, activeNavigation = 0;
                     int nearPlannedPoint = 0, peakNeighbors = 0;
@@ -147,7 +188,7 @@ public final class SwarmMovementScaleGameTests {
                     ServerTickSampler.stop(server);
                     System.out.printf(Locale.ROOT,
                             "SWARM_LIVE_SCALE mobs=%d ticks=%d alive=%d moved=%d targeted=%d activeNavigation=%d nearCurrentPlan=%d meanDisplacement=%.3f maxNeighborsAtSample=%d pathEvidenceQueries=%d commandRejections=%d roleChanges=%d formationSlotSwitches=%d specializationSwitches=%d acceptedCommands=%d arrivedWaypoints=%d navIssued=%d navSkipped=%d navDoneRetry=%d navActiveRefresh=%d levelGranted=%d levelDeferred=%d%n",
-                            count, SAMPLE_TICKS, alive, moved, targeted, activeNavigation,
+                            count, sampleTicks, alive, moved, targeted, activeNavigation,
                             nearPlannedPoint, totalDisplacement / count, peakNeighbors,
                             queries, rejections, roleChanges, formationSlotSwitches,
                             specializationSwitches, acceptedCommands, arrivedWaypoints,
@@ -171,6 +212,12 @@ public final class SwarmMovementScaleGameTests {
                     // Native Creeper removal is allowed; never require every mob to survive.
                     if (moved < Math.max(2, count / 5)) {
                         helper.fail("Too few real mobs moved: " + moved + "/" + count);
+                        return;
+                    }
+                    if (movingTarget && (alive == 0 || activeNavigation == 0
+                            || targeted < Math.max(2, count / 5))) {
+                        helper.fail("Moving-target navigation lost activity: alive=" + alive
+                                + " activeNavigation=" + activeNavigation + " targeted=" + targeted);
                         return;
                     }
                     if (peakNeighbors > SwarmConfig.MAX_NEIGHBORS.get()) {
