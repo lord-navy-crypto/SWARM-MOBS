@@ -71,6 +71,9 @@ public final class SwarmApproachGoal extends Goal {
     private double progressSampleX;
     private double progressSampleZ;
     private long progressSampleTick = Long.MIN_VALUE;
+    private double progressSampleDestinationX;
+    private double progressSampleDestinationZ;
+    private boolean progressSampleHasDestination;
     // Separate from long-term obstacle recovery: short attack-related
     // waypoints need proof of progress before their 18/30-tick leases end.
     private long optionalSampleTick = Long.MIN_VALUE;
@@ -1266,8 +1269,29 @@ public final class SwarmApproachGoal extends Goal {
                 state.destinationZ() - mob.getZ()
         );
 
-        if (moved < SwarmConfig.NAV_STUCK_MIN_PROGRESS.get()
-                && remaining > Math.max(1.5, SwarmConfig.NAV_STUCK_MIN_PROGRESS.get() * 2.0)) {
+        // A mob can slide or oscillate along an obstacle while still
+        // changing position. Compare progress toward the same sampled
+        // destination as well as displacement; a completed partial path
+        // with no net approach is a real stall.
+        double destinationShift = progressSampleHasDestination
+                ? Math.hypot(state.destinationX() - progressSampleDestinationX,
+                        state.destinationZ() - progressSampleDestinationZ)
+                : Double.POSITIVE_INFINITY;
+        if (destinationShift > 1.5 || !progressSampleHasDestination) {
+            resetProgressSample();
+            return;
+        }
+        double sampleRemaining = Math.hypot(
+                progressSampleDestinationX - progressSampleX,
+                progressSampleDestinationZ - progressSampleZ);
+        double progressTowardDestination = sampleRemaining - remaining;
+        boolean stalled = SwarmNavigationProgressPolicy.isStalled(
+                moved,
+                progressTowardDestination,
+                mob.getNavigation().isDone(),
+                SwarmConfig.NAV_STUCK_MIN_PROGRESS.get(),
+                Math.max(1.5, SwarmConfig.NAV_STUCK_MIN_PROGRESS.get() * 2.0));
+        if (stalled) {
             // A native path can be accepted even when it is only a partial
             // path. Physical no-progress over the full stuck window is a
             // separate, real failure signal from moveTo rejection.
@@ -1332,6 +1356,15 @@ public final class SwarmApproachGoal extends Goal {
     private void resetProgressSample() {
         progressSampleX = mob.getX();
         progressSampleZ = mob.getZ();
+        SwarmAgentState state = mob.getData(SwarmAttachments.AGENT_STATE.get());
+        progressSampleHasDestination = state.hasDestination();
+        if (progressSampleHasDestination) {
+            progressSampleDestinationX = state.destinationX();
+            progressSampleDestinationZ = state.destinationZ();
+        } else {
+            progressSampleDestinationX = Double.NaN;
+            progressSampleDestinationZ = Double.NaN;
+        }
         if (mob.level() instanceof ServerLevel level) {
             progressSampleTick = level.getGameTime();
         } else {

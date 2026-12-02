@@ -223,3 +223,7 @@ Minecraft may accept a partial `PathNavigation` path even when the destination i
 ### Acceptance versus physical success
 
 A `PathNavigation.moveTo` acceptance is no longer treated as proof that a route succeeded. It clears only prior native-command-rejection evidence. The `NAVIGATION_STALLED` and path-evidence records remain until the mob physically reaches the accepted waypoint, at which point the execution tracker clears all evidence for that cell. This prevents an accepted partial path from erasing the very stall evidence needed for recovery.
+
+### Directional movement-progress detection
+
+The no-progress watchdog now compares net reduction in distance to the same sampled destination, not just raw displacement. If a native partial path has ended and the mob is sliding along an obstacle without getting closer, that is classified as a stall. Lateral movement while a native path is still active is not by itself a failure. Destination shifts larger than 1.5 blocks reset the sample so a changing plan is not mistaken for a blocked route.
