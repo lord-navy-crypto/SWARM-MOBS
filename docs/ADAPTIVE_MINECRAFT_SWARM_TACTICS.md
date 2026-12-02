@@ -199,3 +199,7 @@ The focused NeoForge GameTest suite now seeds two distinct navigation rejection 
 ### Specialization candidate hysteresis
 
 Task/specialization replacement now has two independent gates: the existing minimum assignment hold and a new candidate-stability window (default 12 ticks). A replacement task must remain unchanged across that window before it can commit; if the candidate oscillates or returns to the current task, the pending replacement is reset. Urgent combat-role recovery remains on its separate faster path. The live 20/50/100 diagnostics expose specialization and role switch counts so the next server run can quantify whether this reduces assignment churn.
+
+### Spider role-change urgency correction
+
+Ordinary Spider lane balancing now uses the configured role hysteresis instead of being incorrectly classified as an urgent vacancy. Only an actual failed-route Spider recovery bypasses the normal hold (using the existing short recovery window). This should reduce role churn when the locally observed Spider roster changes, without slowing a Spider that must abandon a repeatedly rejected flank.

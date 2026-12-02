@@ -588,7 +588,7 @@ public final class SwarmMobEvents {
         }
         boolean urgentVacancy = coverage.fillingMissingFlank()
                 || coverage.frontAnchor()
-                || (mob instanceof Spider && proposedRole != state.role())
+                || spiderRecoveryReassignment
                 || assaultRecoveryReassignment;
         SwarmRole tacticalRole = state.stabilizeRole(
                 proposedRole,
