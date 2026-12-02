@@ -12,8 +12,10 @@ import net.neoforged.neoforge.event.entity.living.LivingDamageEvent;
 public final class HerdSocialMemory {
     private static final class State {
         final HerdIncidentWindow<EntityType<?>> incidents = new HerdIncidentWindow<>();
-        long skipped;
+        long noEventSkips;
         long scans;
+        long budgetDeferred;
+        final HerdQueryBudget budget = new HerdQueryBudget(HerdQueryBudget.DEFAULT_MAX_PER_TICK);
     }
 
     private static final Map<ServerLevel, State> LEVELS = new WeakHashMap<>();
@@ -41,12 +43,20 @@ public final class HerdSocialMemory {
         return s != null && s.incidents.hasRecoverable(type, level.getGameTime());
     }
 
-    static boolean permitQuery(ServerLevel level, EntityType<?> type) {
-        State s = state(level);
-        boolean allowed = s.incidents.hasRecoverable(type, level.getGameTime());
-        if (allowed) s.scans++;
-        else s.skipped++;
-        return allowed;
+    enum QueryPermit { NO_EVENT, GRANTED, DEFERRED }
+
+    static QueryPermit requestQuery(ServerLevel level, EntityType<?> type, long now) {
+        State s = LEVELS.get(level);
+        if (s == null || !s.incidents.hasRecoverable(type, now)) {
+            if (s != null) s.noEventSkips++;
+            return QueryPermit.NO_EVENT;
+        }
+        if (!s.budget.tryAcquire(now)) {
+            s.budgetDeferred++;
+            return QueryPermit.DEFERRED;
+        }
+        s.scans++;
+        return QueryPermit.GRANTED;
     }
 
     public static String report(ServerLevel level) {
@@ -54,7 +64,10 @@ public final class HerdSocialMemory {
         if (s == null) return "Herd recovery: no activity.";
         return "Herd recovery (this dimension): remembered=" +
                 s.incidents.size(level.getGameTime()) + ", local scans=" + s.scans
-                + ", idle/species skips=" + s.skipped
+                + ", no-event skips=" + s.noEventSkips
+                + ", budget-deferred=" + s.budgetDeferred
+                + ", current-tick budget=" + s.budget.used(level.getGameTime())
+                + "/" + HerdQueryBudget.DEFAULT_MAX_PER_TICK
                 + ". Cumulative counts, not CPU time.";
     }
 

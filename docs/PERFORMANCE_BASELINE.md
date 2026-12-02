@@ -315,3 +315,18 @@ for the command source dimension. These counts concern only social recovery,
 not the separate panic goal or whole server. The focused runtime test records
 a real sheep damage event and checks maturity and expiry; it does not validate
 actual group movement. No CPU or TPS improvement is claimed without benchmarks.
+
+## Fair per-dimension social query budget
+
+The optional social recovery goal now has a hard cap of eight local entity
+scans per dimension per game tick, shared across supported species. A scan is
+eligible only when the event index reports a same-species incident in its
+quiet recovery window. When the cap is exhausted, that animal defers its next
+attempt to the next game tick rather than waiting another full 40-tick sample
+period; this prevents a permanently denied deterministic sampling cohort.
+No-event skips, granted local scans and budget deferrals are separately
+reported by `/swarmmobs performance herd`. The cap controls only this mod's
+explicit local social-recovery queries; it does not throttle vanilla sensing,
+PanicGoal, PathNavigation, or other entity queries. It is a bounded work
+budget, not a measured MSPT improvement. Unit tests cover cap, tick rollover
+and backwards-clock reset.
