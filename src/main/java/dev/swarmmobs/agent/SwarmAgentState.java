@@ -123,6 +123,8 @@ public final class SwarmAgentState {
     private int navigationPathFailureStreak;
     // One bounded Spider flank recovery is allowed per uninterrupted movement episode.
     private boolean spiderFlankRecoveryAttempted;
+    private SwarmRole spiderRecoveryRole;
+    private long spiderRecoveryUntilTick = Long.MIN_VALUE;
     private long skeletonPathRejectFallbacks;
     private long zombiePathRejectFallbacks;
     private SwarmPlannerContext plannerContext = SwarmPlannerContext.NONE;
@@ -924,10 +926,17 @@ public final class SwarmAgentState {
 
     /** Any newly accepted Minecraft navigation command proves the current route can proceed. */
     public void clearRecentNavigationPathFailure() {
+        clearNavigationFailureStreak();
+        spiderFlankRecoveryAttempted = false;
+        spiderRecoveryRole = null;
+        spiderRecoveryUntilTick = Long.MIN_VALUE;
+    }
+
+    /** An accepted command clears rejection evidence, but not an active role lease. */
+    public void clearNavigationFailureStreak() {
         navigationPathFailureTick = Long.MIN_VALUE;
         navigationPathFailureRole = null;
         navigationPathFailureStreak = 0;
-        spiderFlankRecoveryAttempted = false;
     }
 
     public boolean spiderFlankRecoveryAttempted() {
@@ -936,6 +945,23 @@ public final class SwarmAgentState {
 
     public void markSpiderFlankRecoveryAttempted() {
         spiderFlankRecoveryAttempted = true;
+    }
+
+    public void holdSpiderRecoveryRole(SwarmRole role, long now) {
+        if (role == null || now < 0) return;
+        spiderFlankRecoveryAttempted = true;
+        spiderRecoveryRole = role;
+        spiderRecoveryUntilTick = now > Long.MAX_VALUE - 80 ? Long.MAX_VALUE : now + 80;
+    }
+
+    public SwarmRole activeSpiderRecoveryRole(long now) {
+        if (spiderRecoveryRole != null && now >= 0 && now < spiderRecoveryUntilTick) {
+            return spiderRecoveryRole;
+        }
+        spiderRecoveryRole = null;
+        spiderRecoveryUntilTick = Long.MIN_VALUE;
+        spiderFlankRecoveryAttempted = false;
+        return null;
     }
 
     public boolean hasRecentNavigationPathFailure(

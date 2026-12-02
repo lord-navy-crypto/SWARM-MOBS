@@ -539,6 +539,7 @@ public final class SwarmMobEvents {
         boolean spiderRecoveryReassignment = false;
         if (mob instanceof Spider && !searchMode
                 && squadCombat && confidence >= 0.65) {
+            SwarmRole heldRecoveryRole = state.activeSpiderRecoveryRole(gameTick);
             if (spiderFlankFailure) {
                 List<SwarmSpiderFlankBalancePolicy.Member> spiderMembers = tacticalNeighbors.stream()
                         .filter(Spider.class::isInstance)
@@ -555,6 +556,8 @@ public final class SwarmMobEvents {
                         state.spiderFlankRecoveryAttempted(),
                         SwarmConfig.DIVISION_OF_LABOR_ENABLED.get());
                 spiderRecoveryReassignment = proposedRole != state.role();
+            } else if (heldRecoveryRole != null) {
+                proposedRole = heldRecoveryRole;
             } else {
                 proposedRole = SwarmSpiderFlankBalancePolicy.choose(
                         mob.getUUID(), proposedRole,
@@ -576,7 +579,7 @@ public final class SwarmMobEvents {
                         : SwarmConfig.ROLE_HYSTERESIS_TICKS.get()
         );
         if (spiderRecoveryReassignment && tacticalRole == proposedRole) {
-            state.markSpiderFlankRecoveryAttempted();
+            state.holdSpiderRecoveryRole(tacticalRole, gameTick);
         }
         state.updateVacantFlankCoverage(
                 coverage.fillingMissingFlank() && tacticalRole == coverage.role());
@@ -606,6 +609,7 @@ public final class SwarmMobEvents {
             state.updateZombieBowLaneYieldPlan(false);
             state.updateRangedSpacing(false);
             state.setTacticalPattern("SEARCH");
+            state.setTacticalHysteresisState(SwarmTacticalHysteresisPolicy.State.empty());
             state.beginSearchEpisode(gameTick, observation.targetId());
             state.clearPredictionTelemetry();
 
@@ -757,9 +761,12 @@ public final class SwarmMobEvents {
                     tacticalPeerPositions,
                     SwarmConfig.DIVISION_OF_LABOR_ENABLED.get()
             );
+            // Loss of reliable observation is a hard reset, not a delayed
+            // transition retaining an obsolete non-standard geometry.
+            int frameHold = tacticalFrame.pattern() == SwarmAdaptiveTacticsPolicy.Pattern.STANDARD
+                    ? 0 : SwarmConfig.TACTICAL_PATTERN_HYSTERESIS_TICKS.get();
             var stabilizedFrame = SwarmTacticalHysteresisPolicy.update(
-                    state.tacticalHysteresisState(), tacticalFrame, gameTick,
-                    SwarmConfig.TACTICAL_PATTERN_HYSTERESIS_TICKS.get());
+                    state.tacticalHysteresisState(), tacticalFrame, gameTick, frameHold);
             state.setTacticalHysteresisState(stabilizedFrame.state());
             tacticalFrame = stabilizedFrame.frame() == null ? tacticalFrame : stabilizedFrame.frame();
             String speciesTactic = switch (profile.archetype()) {

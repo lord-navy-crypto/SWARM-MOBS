@@ -86,4 +86,23 @@ class SwarmNavigationFailureStateTest {
         assertFalse(state.hasRecentNavigationPathFailure(SwarmRole.FLANK_LEFT, 13, 80));
         assertFalse(state.spiderFlankRecoveryAttempted());
     }
+    @Test void acceptedCommandDoesNotEraseActiveRecoveryRole() {
+        var state = new SwarmAgentState();
+        state.holdSpiderRecoveryRole(SwarmRole.FLANK_RIGHT, 100);
+        state.recordNavigationPathFailure(101, SwarmRole.FLANK_RIGHT);
+        state.clearNavigationFailureStreak();
+        assertEquals(SwarmRole.FLANK_RIGHT, state.activeSpiderRecoveryRole(110));
+        assertTrue(state.spiderFlankRecoveryAttempted());
+        assertFalse(state.hasRecentNavigationPathFailure(SwarmRole.FLANK_RIGHT, 110, 80));
+        assertNull(state.activeSpiderRecoveryRole(180));
+        assertFalse(state.spiderFlankRecoveryAttempted());
+    }
+
+    @Test void targetChangeInvalidatesRecoveryLease() {
+        var state = new SwarmAgentState();
+        state.bindTacticalTarget(new java.util.UUID(0, 1));
+        state.holdSpiderRecoveryRole(SwarmRole.REAR_PRESSURE, 100);
+        state.bindTacticalTarget(new java.util.UUID(0, 2));
+        assertNull(state.activeSpiderRecoveryRole(101));
+    }
 }

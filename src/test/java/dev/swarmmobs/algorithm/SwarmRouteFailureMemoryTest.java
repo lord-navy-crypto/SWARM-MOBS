@@ -70,4 +70,32 @@ class SwarmRouteFailureMemoryTest {
         }
         assertTrue(memory.size(100_000L) <= SwarmRouteFailureMemory.MAX_ENTRIES);
     }
+    @Test void outOfOrderSamplesCannotEraseNewerEvidence() {
+        var memory = new SwarmRouteFailureMemory();
+        memory.reportFailure(PATH, A, 100);
+        memory.reportFailure(PATH, A, 120);
+        memory.reportFailure(PATH, A, 110);
+        assertFalse(memory.shouldAvoid(A, 110, 2, 140));
+        assertTrue(memory.shouldAvoid(A, 121, 2, 140));
+        assertEquals(2, memory.failureCount(PATH, A, 121));
+    }
+
+    @Test void capacityIsEnforcedWithAllEntriesStillFresh() {
+        var memory = new SwarmRouteFailureMemory();
+        for (int i = 0; i < SwarmRouteFailureMemory.MAX_ENTRIES + 100; i++) {
+            memory.reportFailure(PATH, i, 100);
+        }
+        assertEquals(SwarmRouteFailureMemory.MAX_ENTRIES, memory.size(100));
+        assertEquals(0, memory.failureCount(PATH, 0, 100));
+        assertEquals(1, memory.failureCount(PATH, SwarmRouteFailureMemory.MAX_ENTRIES, 100));
+    }
+
+    @Test void individualLookupExpiresEvenBetweenCleanupPasses() {
+        var memory = new SwarmRouteFailureMemory();
+        memory.reportFailure(PATH, A, 100);
+        memory.reportFailure(PATH, A, 120);
+        assertTrue(memory.shouldAvoid(A, 360, 2, 1000));
+        assertFalse(memory.shouldAvoid(A, 361, 2, 1000));
+        assertEquals(0, memory.failureCount(A, 361));
+    }
 }

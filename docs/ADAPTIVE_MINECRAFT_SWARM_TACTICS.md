@@ -171,3 +171,7 @@ deterministic Spider recovery and task/target reset. A dedicated NeoForge
 GameTest exercises the server-level registry with real Spider, Zombie,
 Skeleton and Creeper entities. This does not claim measured TPS improvement;
 scale profiling remains a separate acceptance step.
+
+### Navigation feedback hardening
+
+The route cache now performs periodic cleanup rather than a full scan on each lookup. Individual entries still expire exactly, successful-cell invalidation removes only the known source keys, and out-of-order samples cannot erase newer evidence. Recovery roles have an 80-tick lease independent of command acceptance. Target/task changes clear the lease; search and stale observation reset encounter geometry. These are implementation changes, not measured server speedups. The previous 20-mob test freezes movement and therefore proves planning geometry only, not completed paths or in-world arrival.
