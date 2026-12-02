@@ -274,3 +274,18 @@ The response uses ordinary vanilla damage handling and can be rejected by game
 rules or immunity. This is a configurable fictional Minecraft mechanic, not a
 model of real animal behavior. Unit tests cover the pure eligibility policy;
 actual health changes require a dedicated runtime GameTest.
+
+## Optional livestock and wild wolf social recovery
+
+`herdSocialRecoveryEnabled` (default false) records real positive damage
+on pigs, cows, sheep and wolves with weak entity keys. No attacker identity or
+position is retained. After a 60-tick quiet period, a recent event remains
+eligible for a short idle social visit until age 200 ticks. Same-species visible
+peers may approach using vanilla navigation and stop within three blocks; visits
+end within 40 ticks or earlier if either animal becomes unavailable. Active
+panic, fire, breeding, riding, combat and tame-wolf owner behavior take
+precedence. No group aggression or change to vanilla wolf retaliation is added.
+Queries are staggered and no more frequent than once per 40 ticks per eligible
+animal; they only inspect local loaded entities. At most one navigation request
+is made per visit. Memory is transient, not saved in world NBT. Unit tests cover
+age, cooldown and distance gates; a live movement GameTest is still needed.
