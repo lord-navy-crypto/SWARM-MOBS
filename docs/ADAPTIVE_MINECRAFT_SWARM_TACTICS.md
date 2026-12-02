@@ -219,3 +219,7 @@ A second Zombie recovery GameTest now builds a sealed, three-block-high room and
 ### Native navigation stall memory
 
 Minecraft may accept a partial `PathNavigation` path even when the destination is unreachable. The movement goal now treats a full stuck window with insufficient physical displacement and a distant destination as a third, independent failure source: `NAVIGATION_STALLED`. It records the destination cell in the per-archetype route memory and adds one role-specific failure observation per stuck window. A budget-deferred recovery probe is not counted repeatedly on every tick; the next observation window starts fresh.
+
+### Acceptance versus physical success
+
+A `PathNavigation.moveTo` acceptance is no longer treated as proof that a route succeeded. It clears only prior native-command-rejection evidence. The `NAVIGATION_STALLED` and path-evidence records remain until the mob physically reaches the accepted waypoint, at which point the execution tracker clears all evidence for that cell. This prevents an accepted partial path from erasing the very stall evidence needed for recovery.

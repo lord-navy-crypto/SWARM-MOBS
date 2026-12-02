@@ -258,8 +258,7 @@ public final class SwarmApproachGoal extends Goal {
     @Override
     public void tick() {
         refreshMovementEpisode();
-        mob.getData(SwarmAttachments.AGENT_STATE.get()).waypointExecution()
-                .observe(mob.getX(), mob.getY(), mob.getZ());
+        observeWaypointExecution(mob.getData(SwarmAttachments.AGENT_STATE.get()));
         if (updateOptionalWaypointProgress()) return;
         updateRecoveryState();
 
@@ -270,8 +269,7 @@ public final class SwarmApproachGoal extends Goal {
 
     @Override
     public void stop() {
-        mob.getData(SwarmAttachments.AGENT_STATE.get()).waypointExecution()
-                .observe(mob.getX(), mob.getY(), mob.getZ());
+        observeWaypointExecution(mob.getData(SwarmAttachments.AGENT_STATE.get()));
         mob.getNavigation().stop();
         if (mob.level() instanceof ServerLevel level) {
             SwarmPathBudgetRegistry.cancel(level, mob);
@@ -631,7 +629,10 @@ public final class SwarmApproachGoal extends Goal {
         }
         lastRejectedTick = Long.MIN_VALUE;
         if (mob.level() instanceof ServerLevel acceptedLevel) {
-            SwarmRouteFailureRegistry.reportSuccess(acceptedLevel,
+            // Acceptance alone can still be a partial path. Clear only a
+            // previous moveTo rejection; stall/path evidence survives until
+            // the mob physically reaches this waypoint.
+            SwarmRouteFailureRegistry.reportCommandAccepted(acceptedLevel,
                     SwarmAgentProfiles.profile(mob).archetype(),
                     BlockPos.containing(navigationX, navigationY, navigationZ));
         }
@@ -1314,6 +1315,17 @@ public final class SwarmApproachGoal extends Goal {
         }
 
         resetProgressSample();
+    }
+
+    private void observeWaypointExecution(SwarmAgentState state) {
+        if (!state.waypointExecution().observe(mob.getX(), mob.getY(), mob.getZ())) return;
+        if (mob.level() instanceof ServerLevel level) {
+            var execution = state.waypointExecution();
+            SwarmRouteFailureRegistry.reportSuccess(level,
+                    SwarmAgentProfiles.profile(mob).archetype(),
+                    BlockPos.containing(execution.waypointX(),
+                            execution.waypointY(), execution.waypointZ()));
+        }
     }
 
     private void resetProgressSample() {

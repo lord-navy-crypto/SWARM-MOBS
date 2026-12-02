@@ -46,6 +46,22 @@ class SwarmRouteFailureMemoryTest {
                 A, 121, 2, 140));
     }
 
+    @Test void commandAcceptanceDoesNotErasePathOrStallEvidence() {
+        var memory = new SwarmRouteFailureMemory();
+        memory.reportFailure(PATH, A, 100);
+        memory.reportFailure(PATH, A, 120);
+        memory.reportFailure(COMMAND, A, 100);
+        memory.reportFailure(COMMAND, A, 120);
+        memory.reportFailure(SwarmRouteFailureCause.NAVIGATION_STALLED, A, 100);
+        memory.reportFailure(SwarmRouteFailureCause.NAVIGATION_STALLED, A, 120);
+
+        memory.reportCommandAccepted(A);
+        assertTrue(memory.shouldAvoid(PATH, A, 121, 2, 140));
+        assertFalse(memory.shouldAvoid(COMMAND, A, 121, 2, 140));
+        assertTrue(memory.shouldAvoid(SwarmRouteFailureCause.NAVIGATION_STALLED,
+                A, 121, 2, 140));
+    }
+
     @Test void sameTickDuplicateFailureDoesNotInflateEvidence() {
         var memory = new SwarmRouteFailureMemory();
         memory.reportFailure(PATH, A, 100);

@@ -50,6 +50,9 @@ public final class SwarmWaypointExecution {
     public long acceptedCommands() { return accepted; }
     public long arrivedWaypoints() { return arrivals; }
     public boolean pending() { return pending; }
+    public double waypointX() { return x; }
+    public double waypointY() { return y; }
+    public double waypointZ() { return z; }
 
     private static boolean finite(double x, double y, double z) {
         return Double.isFinite(x) && Double.isFinite(y) && Double.isFinite(z);

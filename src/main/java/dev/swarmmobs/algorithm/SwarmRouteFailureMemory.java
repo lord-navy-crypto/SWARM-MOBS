@@ -58,7 +58,12 @@ public final class SwarmRouteFailureMemory {
                 && now - failure.lastFailureTick() < memoryTicks;
     }
 
-    /** A successful route clears every failure source for this species and cell. */
+    /** A native command acceptance clears only prior command-rejection evidence. */
+    public void reportCommandAccepted(long positionKey) {
+        failures.remove(new Key(positionKey, SwarmRouteFailureCause.NAVIGATION_COMMAND_REJECTED));
+    }
+
+    /** A physically reached waypoint clears every failure source for this cell. */
     public void reportSuccess(long positionKey) {
         for (SwarmRouteFailureCause cause : CAUSES) failures.remove(new Key(positionKey, cause));
     }

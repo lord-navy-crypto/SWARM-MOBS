@@ -54,6 +54,22 @@ class SwarmSpeciesRouteFailureMemoryTest {
     }
 
     @Test
+    void commandAcceptanceClearsOnlyThatArchetypesCommandRejection() {
+        var memory = new SwarmSpeciesRouteFailureMemory();
+        for (long tick : new long[]{100, 120}) {
+            memory.reportFailure(SwarmAgentArchetype.ASSAULT, COMMAND, A, tick);
+            memory.reportFailure(SwarmAgentArchetype.ASSAULT,
+                    SwarmRouteFailureCause.NAVIGATION_STALLED, A, tick);
+            memory.reportFailure(SwarmAgentArchetype.FLANKER, COMMAND, A, tick);
+        }
+        memory.reportCommandAccepted(SwarmAgentArchetype.ASSAULT, A);
+        assertFalse(memory.shouldAvoid(SwarmAgentArchetype.ASSAULT, COMMAND, A, 121, 2, 140));
+        assertTrue(memory.shouldAvoid(SwarmAgentArchetype.ASSAULT,
+                SwarmRouteFailureCause.NAVIGATION_STALLED, A, 121, 2, 140));
+        assertTrue(memory.shouldAvoid(SwarmAgentArchetype.FLANKER, COMMAND, A, 121, 2, 140));
+    }
+
+    @Test
     void successClearsOnlyTheMatchingArchetypeAndCell() {
         var memory = new SwarmSpeciesRouteFailureMemory();
         for (long tick : new long[]{100, 120}) {

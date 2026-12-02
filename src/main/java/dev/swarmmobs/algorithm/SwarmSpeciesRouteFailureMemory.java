@@ -34,6 +34,11 @@ public final class SwarmSpeciesRouteFailureMemory {
         return memory != null && memory.shouldAvoid(cause, positionKey, now, threshold, memoryTicks);
     }
 
+    public void reportCommandAccepted(SwarmAgentArchetype archetype, long positionKey) {
+        SwarmRouteFailureMemory memory = memories.get(requireArchetype(archetype));
+        if (memory != null) memory.reportCommandAccepted(positionKey);
+    }
+
     public void reportSuccess(SwarmAgentArchetype archetype, long positionKey) {
         SwarmRouteFailureMemory memory = memories.get(requireArchetype(archetype));
         if (memory != null) memory.reportSuccess(positionKey);
