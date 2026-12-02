@@ -220,3 +220,11 @@ upper bound from 486 to 243 for these resource scans, excluding other checks;
 actual CPU savings require measurement. Four bee memory/policy test classes
 are included in focused CI. This does not implement a separate wax inventory
 or new crafting recipe; it improves the existing vanilla-honey construction.
+
+Bee flower sharing now counts at most one observation per sampled nectar-bearing
+phase, rather than treating repeated samples of a worker carrying the same nectar
+as independent evidence. A nectar-free sample reopens eligibility. The per-level
+UUID cache is bounded to 4,096 active observations; a cache eviction may permit a
+repeated observation, and short trips between 100-tick samples may be missed.
+This remains evidence of nectar collection, not proof of hive delivery. Vanilla
+pollination, honey delivery, movement and inventory remain authoritative.

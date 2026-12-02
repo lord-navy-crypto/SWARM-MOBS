@@ -25,6 +25,7 @@ public final class BeeFlowerEvents {
     private static final double MAX_FLOWER_DIST_SQ = 64.0 * 64.0;
     private static final Map<ServerLevel, BeeFlowerMemory> MEMORY = new WeakHashMap<>();
     private static final Map<ServerLevel, BeeTaskMemory> TASKS = new WeakHashMap<>();
+    private static final Map<ServerLevel, BeeNectarObservationMemory> NECTAR = new WeakHashMap<>();
 
     private BeeFlowerEvents() {}
 
@@ -36,6 +37,11 @@ public final class BeeFlowerEvents {
                 || !bee.isAlive()) return;
         long now = level.getGameTime();
         if (Math.floorMod(now + bee.getId(), OBSERVATION_INTERVAL) != 0) return;
+
+        // An observed nectar-free sample closes the previous reporting phase,
+        // even if the hive is unavailable or the worker is not recruiting.
+        BeeNectarObservationMemory nectar = NECTAR.get(level);
+        if (!bee.hasNectar() && nectar != null) nectar.clear(bee.getUUID());
 
         BlockPos home = bee.getHivePos();
         if (home == null || !level.hasChunkAt(home) || !isVanillaHive(level, home)) return;
@@ -55,8 +61,12 @@ public final class BeeFlowerEvents {
         BlockPos observedFlower = bee.getSavedFlowerPos();
         if (bee.hasNectar() && observedFlower != null
                 && isValidFlower(level, home, observedFlower)) {
-            // Repeated successful returns improve confidence in a real patch.
-            shared.report(home.asLong(), observedFlower.asLong(), 0.8, now);
+            // Only one report per observed nectar-carrying phase. Repeated
+            // samples of one trip are not independent evidence of delivery.
+            if (NECTAR.computeIfAbsent(level, unused -> new BeeNectarObservationMemory())
+                    .claim(bee.getUUID())) {
+                shared.report(home.asLong(), observedFlower.asLong(), 0.8, now);
+            }
             return;
         }
         if (bee.hasNectar() || observedFlower != null) return;
