@@ -175,3 +175,7 @@ scale profiling remains a separate acceptance step.
 ### Navigation feedback hardening
 
 The route cache now performs periodic cleanup rather than a full scan on each lookup. Individual entries still expire exactly, successful-cell invalidation removes only the known source keys, and out-of-order samples cannot erase newer evidence. Recovery roles have an 80-tick lease independent of command acceptance. Target/task changes clear the lease; search and stale observation reset encounter geometry. These are implementation changes, not measured server speedups. The previous 20-mob test freezes movement and therefore proves planning geometry only, not completed paths or in-world arrival.
+
+### Live moving scale fixtures
+
+Focused NeoForge GameTests now include distinct 20/50/100 entity fixtures in a generated 32x4x32 arena. Native mob movement is enabled. Each test measures real displacement, active navigation, proximity to the current plan, path-evidence counters, role changes, and server-wide tick durations. Reports are emitted as SWARM_LIVE_SCALE lines. These are short load smoke tests, not controlled long-run TPS benchmarks or proof of completion of a particular encounter pattern; nearCurrentPlan is a sampled proximity measurement. No artificial path responses or movement speed overrides are used.

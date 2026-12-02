@@ -73,9 +73,11 @@ def gameTestModId = project.mod_id.toString()
 
 def generateGameTestResources = tasks.register("generateGameTestResources") {
     def encodedTemplate = layout.projectDirectory.file("src/gametest/empty5x4x5.nbt.b64")
+    def scaleTemplate = layout.projectDirectory.file("src/gametest/empty32x4x32.nbt.b64")
     def generatedRoot = layout.buildDirectory.dir("generated/gametestResources")
 
     inputs.file(encodedTemplate)
+    inputs.file(scaleTemplate)
     outputs.dir(generatedRoot)
 
     doLast {
@@ -84,6 +86,10 @@ def generateGameTestResources = tasks.register("generateGameTestResources") {
                 .asFile
         outputFile.parentFile.mkdirs()
         outputFile.bytes = java.util.Base64.mimeDecoder.decode(encodedTemplate.asFile.text)
+        def scaleOutput = generatedRoot.get()
+                .file("data/${gameTestNamespace}/structure/empty32x4x32.nbt")
+                .asFile
+        scaleOutput.bytes = java.util.Base64.mimeDecoder.decode(scaleTemplate.asFile.text)
     }
 }
 
