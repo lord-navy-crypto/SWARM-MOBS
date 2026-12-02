@@ -18,7 +18,58 @@ class SwarmLocalRoleCoveragePolicyTest {
         return new SwarmLocalRoleCoveragePolicy.Member(id,
                 SwarmAgentArchetype.ASSAULT,SwarmRole.REAR_PRESSURE,
                 SwarmTaskType.RESERVE);
+    
+    @Test void establishedZombieFrontAndFlankRolesSurviveRosterChurn() {
+        var changingRoster = List.of(
+                spider(SwarmRole.FLANK_LEFT),
+                zombie(FRONT), zombie(RIGHT_FILL));
+        var flank = SwarmLocalRoleCoveragePolicy.chooseStable(
+                LEFT_FILL, SwarmAgentArchetype.ASSAULT, SwarmTaskType.RESERVE,
+                SwarmRole.REAR_PRESSURE, SwarmRole.FLANK_RIGHT, true,
+                changingRoster, true);
+        assertEquals(SwarmRole.FLANK_RIGHT, flank.role());
+        var anchor = SwarmLocalRoleCoveragePolicy.chooseStable(
+                FRONT, SwarmAgentArchetype.ASSAULT, SwarmTaskType.RESERVE,
+                SwarmRole.REAR_PRESSURE, SwarmRole.CHASER, true,
+                changingRoster, true);
+        assertEquals(SwarmRole.CHASER, anchor.role());
     }
+
+    @Test void zombieOnlyLeavesItsFlankWhenHealthySpiderOccupiesThatSide() {
+        var peers = List.of(
+                spider(SwarmRole.FLANK_LEFT),
+                zombie(FRONT));
+        var reassigned = SwarmLocalRoleCoveragePolicy.chooseStable(
+                LEFT_FILL, SwarmAgentArchetype.ASSAULT, SwarmTaskType.RESERVE,
+                SwarmRole.REAR_PRESSURE, SwarmRole.FLANK_LEFT, true,
+                peers, true);
+        assertEquals(SwarmRole.FLANK_RIGHT, reassigned.role());
+        assertTrue(reassigned.fillingMissingFlank());
+    }
+
+    @Test void zombieDoesNotDuplicateAnAlreadyOccupiedOppositeSide() {
+        var peers = List.of(
+                spider(SwarmRole.FLANK_LEFT),
+                zombie(FRONT),
+                member(RIGHT_FILL, SwarmAgentArchetype.ASSAULT,
+                        SwarmRole.FLANK_RIGHT, false));
+        var reassigned = SwarmLocalRoleCoveragePolicy.chooseStable(
+                LEFT_FILL, SwarmAgentArchetype.ASSAULT, SwarmTaskType.RESERVE,
+                SwarmRole.REAR_PRESSURE, SwarmRole.FLANK_LEFT, true,
+                peers, true);
+        assertEquals(SwarmRole.REAR_PRESSURE, reassigned.role());
+        assertFalse(reassigned.fillingMissingFlank());
+    }
+
+    @Test void stableRolePolicyDoesNotOverrideCommittedWorkers() {
+        var result = SwarmLocalRoleCoveragePolicy.chooseStable(
+                LEFT_FILL, SwarmAgentArchetype.ASSAULT, SwarmTaskType.ENGINEERING,
+                SwarmRole.REAR_PRESSURE, SwarmRole.FLANK_LEFT, true,
+                List.of(spider(SwarmRole.FLANK_LEFT)), true);
+        assertEquals(SwarmRole.REAR_PRESSURE, result.role());
+    }
+
+}
 
     private static SwarmLocalRoleCoveragePolicy.Member spider(SwarmRole role) {
         return spider(role, false);

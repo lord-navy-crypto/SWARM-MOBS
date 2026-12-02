@@ -11,6 +11,26 @@ import java.util.UUID;
  */
 public final class SwarmSpiderFlankBalancePolicy {
     public record Member(UUID id, SwarmRole role, boolean routeFailed) {}
+    /**
+     * Runtime lane selection: once an agent owns a flank for the current
+     * target, ordinary roster arrivals/departures do not reshuffle it.
+     * Rebalancing a missing side is the responsibility of assault coverage;
+     * a Spider only changes lane through the explicit failed-route recovery.
+     */
+    public static SwarmRole chooseStable(UUID self, SwarmRole currentRole,
+            SwarmRole initialCandidate, List<UUID> sameTargetSpiders,
+            boolean coordinating, boolean roleInitialized) {
+        SwarmRole current = currentRole == null ? SwarmRole.CHASER : currentRole;
+        if (!coordinating || self == null || sameTargetSpiders == null) {
+            return initialCandidate == null ? current : initialCandidate;
+        }
+        if (roleInitialized && (current == SwarmRole.FLANK_LEFT
+                || current == SwarmRole.FLANK_RIGHT)) {
+            return current;
+        }
+        return choose(self, initialCandidate, sameTargetSpiders, true);
+    }
+
     public static SwarmRole choose(UUID self, SwarmRole existing,
             List<UUID> sameTargetSpiders, boolean coordinating) {
         SwarmRole normal = existing == null ? SwarmRole.FLANK_LEFT : existing;

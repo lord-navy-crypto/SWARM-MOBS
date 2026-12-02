@@ -528,9 +528,10 @@ public final class SwarmMobEvents {
                 }).toList();
         boolean coordinatingFlanks = SwarmConfig.DIVISION_OF_LABOR_ENABLED.get()
                 && !searchMode && squadCombat && confidence >= 0.65;
-        var coverage = SwarmLocalRoleCoveragePolicy.choose(
+        var coverage = SwarmLocalRoleCoveragePolicy.chooseStable(
                 mob.getUUID(), profile.archetype(), state.currentTask(),
-                candidateRole, tacticalMembers, coordinatingFlanks);
+                candidateRole, state.role(), state.roleInitialized(),
+                tacticalMembers, coordinatingFlanks);
         // Spiders should cover both observed game flanks before Zombies
         // spend effort replacing a missing side. UUID order makes this
         // reproducible despite neighbor iteration order. No global squad.
@@ -560,13 +561,14 @@ public final class SwarmMobEvents {
             } else if (heldRecoveryRole != null) {
                 proposedRole = heldRecoveryRole;
             } else {
-                proposedRole = SwarmSpiderFlankBalancePolicy.choose(
-                        mob.getUUID(), proposedRole,
+                proposedRole = SwarmSpiderFlankBalancePolicy.chooseStable(
+                        mob.getUUID(), state.role(), proposedRole,
                         tacticalNeighbors.stream()
                                 .filter(Spider.class::isInstance)
                                 .map(peer -> peer.getUUID())
                                 .toList(),
-                        SwarmConfig.DIVISION_OF_LABOR_ENABLED.get());
+                        SwarmConfig.DIVISION_OF_LABOR_ENABLED.get(),
+                        state.roleInitialized());
             }
         }
         boolean assaultFlankFailure = mob instanceof Zombie
@@ -586,9 +588,9 @@ public final class SwarmMobEvents {
                 proposedRole = heldAssaultRole;
             }
         }
-        boolean urgentVacancy = coverage.fillingMissingFlank()
-                || coverage.frontAnchor()
-                || spiderRecoveryReassignment
+        // Ordinary roster-based assignment is not an emergency. Only an
+        // actual rejected-route recovery may use the shorter role hold.
+        boolean urgentVacancy = spiderRecoveryReassignment
                 || assaultRecoveryReassignment;
         SwarmRole tacticalRole = state.stabilizeRole(
                 proposedRole,

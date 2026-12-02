@@ -838,6 +838,10 @@ public final class SwarmAgentState {
         return role;
     }
 
+    public boolean roleInitialized() {
+        return roleInitialized;
+    }
+
     public SwarmRole pendingRole() {
         return pendingRole;
     }

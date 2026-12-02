@@ -99,6 +99,60 @@ public final class SwarmLocalRoleCoveragePolicy {
      * real Minecraft navigation. A healthy alternate flank wins; competing
      * failed Zombies use UUID order so only one claims the vacant side.
      */
+    /**
+     * Keep a healthy established assault role across ordinary local-roster
+     * churn. Only move a Zombie off a flank when a healthy Spider has taken
+     * that exact side; then fill the opposite side if it is genuinely vacant.
+     * New/unassigned Zombies still use the deterministic initial allocator.
+     */
+    public static Coverage chooseStable(UUID selfId, SwarmAgentArchetype selfType,
+            SwarmTaskType currentTask, SwarmRole baseline, SwarmRole currentRole,
+            boolean roleInitialized, List<Member> nearby, boolean coordinating) {
+        Coverage candidate = choose(selfId, selfType, currentTask, baseline,
+                nearby, coordinating);
+        if (!coordinating || selfId == null
+                || selfType != SwarmAgentArchetype.ASSAULT
+                || isCommittedWorker(currentTask) || !roleInitialized
+                || nearby == null) {
+            return candidate;
+        }
+
+        SwarmRole held = currentRole == null ? baseline : currentRole;
+        if (held == null) held = SwarmRole.CHASER;
+        if (held == SwarmRole.CHASER) {
+            return new Coverage(held, false, false, candidate.availableAssaults());
+        }
+        if (held != SwarmRole.FLANK_LEFT && held != SwarmRole.FLANK_RIGHT) {
+            return candidate;
+        }
+
+        SwarmRole opposite = held == SwarmRole.FLANK_LEFT
+                ? SwarmRole.FLANK_RIGHT : SwarmRole.FLANK_LEFT;
+        boolean currentCoveredBySpider = false;
+        boolean oppositeCovered = false;
+        for (Member member : nearby) {
+            if (member == null || member.id() == null
+                    || member.id().equals(selfId)
+                    || isCommittedWorker(member.task())
+                    || member.routeFailed()) continue;
+            if (member.archetype() == SwarmAgentArchetype.FLANKER) {
+                if (member.role() == held) currentCoveredBySpider = true;
+                if (member.role() == opposite) oppositeCovered = true;
+            } else if (member.archetype() == SwarmAgentArchetype.ASSAULT
+                    && member.role() == opposite) {
+                oppositeCovered = true;
+            }
+        }
+        if (!currentCoveredBySpider) {
+            return new Coverage(held, false, false, candidate.availableAssaults());
+        }
+        if (oppositeCovered) {
+            return new Coverage(SwarmRole.REAR_PRESSURE, false, false,
+                    candidate.availableAssaults());
+        }
+        return new Coverage(opposite, true, false, candidate.availableAssaults());
+    }
+
     public static SwarmRole recoverFailedAssaultFlank(
             UUID self, SwarmTaskType selfTask, SwarmRole current,
             List<Member> nearby, boolean selfRouteFailed,

@@ -203,3 +203,7 @@ Task/specialization replacement now has two independent gates: the existing mini
 ### Spider role-change urgency correction
 
 Ordinary Spider lane balancing now uses the configured role hysteresis instead of being incorrectly classified as an urgent vacancy. Only an actual failed-route Spider recovery bypasses the normal hold (using the existing short recovery window). This should reduce role churn when the locally observed Spider roster changes, without slowing a Spider that must abandon a repeatedly rejected flank.
+
+### Stable tactical role ownership
+
+Ordinary peer arrivals/departures no longer cause already assigned Spider flankers to swap sides. An established Zombie front anchor or healthy flank is also retained; a Zombie only leaves a flank when a healthy Spider now occupies that exact side, and then it moves to the opposite side only if that side is genuinely vacant. Ordinary role allocation uses the full configured hysteresis; only an observed failed-navigation recovery uses the shorter urgent window. This makes the assignment decentralized but sticky rather than recomputing every mob's identity from a changing local roster.
