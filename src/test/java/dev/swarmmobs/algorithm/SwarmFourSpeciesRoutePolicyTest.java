@@ -113,7 +113,7 @@ class SwarmFourSpeciesRoutePolicyTest {
     @Test void rolePreferenceYieldsWhenItsLaneIsMuchMoreCrowded() {
         var options = new SwarmFourSpeciesRoutePolicy.Options(
                 WAYPOINT, new Vec2(5, 2.25), new Vec2(5, -2.25),
-                1, 3, 0, true);
+                4, 3, 0, true);
 
         var choice = SwarmFourSpeciesRoutePolicy.choose(
                 options, true, true, 0, 0,
@@ -127,7 +127,7 @@ class SwarmFourSpeciesRoutePolicyTest {
     @Test void previousRouteSideSurvivesOnePeerDifference() {
         var options = new SwarmFourSpeciesRoutePolicy.Options(
                 WAYPOINT, new Vec2(5, 2.25), new Vec2(5, -2.25),
-                2, 1, 2, true);
+                3, 1, 2, true);
 
         var choice = SwarmFourSpeciesRoutePolicy.choose(
                 options, true, true, 1, 1,
@@ -140,6 +140,9 @@ class SwarmFourSpeciesRoutePolicyTest {
     @Test void rearAndRangedRolesUseStableComplementaryLanePreferences() {
         var options = propose(SwarmAgentArchetype.BREACHER, List.of(WAYPOINT));
 
+        var frontEven = SwarmFourSpeciesRoutePolicy.choose(
+                options, true, true, 0, 0,
+                dev.swarmmobs.agent.SwarmRole.CHASER);
         var rearEven = SwarmFourSpeciesRoutePolicy.choose(
                 options, true, true, 0, 0,
                 dev.swarmmobs.agent.SwarmRole.REAR_PRESSURE);
@@ -147,6 +150,7 @@ class SwarmFourSpeciesRoutePolicyTest {
                 options, true, true, 0, 0,
                 dev.swarmmobs.agent.SwarmRole.RANGED_SUPPORT);
 
+        assertEquals(1, frontEven.side());
         assertEquals(-1, rearEven.side());
         assertEquals(-1, rangedEven.side());
     }
