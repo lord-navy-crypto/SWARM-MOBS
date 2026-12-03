@@ -36,6 +36,8 @@ public final class SwarmClothControlScreen {
         ConfigEntryBuilder entries = builder.entryBuilder();
 
         buildOverview(builder.getOrCreateCategory(Component.literal("Overview")), entries, values);
+        buildPerformance(builder.getOrCreateCategory(Component.translatable("swarmmobs.panel.performance")), entries, values);
+        buildFeatureSwitches(builder.getOrCreateCategory(Component.translatable("swarmmobs.panel.features")), entries, values);
         buildAi(builder.getOrCreateCategory(Component.literal("AI")), entries, values);
         buildEngineering(builder.getOrCreateCategory(Component.literal("Engineering")), entries, values);
         buildCoordination(builder.getOrCreateCategory(Component.literal("Coordination & Labor")), entries, values);
@@ -45,6 +47,80 @@ public final class SwarmClothControlScreen {
         buildExperiment(builder.getOrCreateCategory(Component.literal("Experiment")), entries, values);
 
         return builder.build();
+    }
+
+    private static void buildPerformance(ConfigCategory category, ConfigEntryBuilder entries,
+            Map<String, String> values) {
+        status(category, entries, Component.translatable("swarmmobs.panel.legend"));
+        status(category, entries, Component.translatable("swarmmobs.panel.suggestion"));
+        status(category, entries, Component.translatable("swarmmobs.panel.sampler_report",
+                text(values, "serverTickSample", "unavailable")));
+        status(category, entries, Component.translatable("swarmmobs.panel.nav_report",
+                integer(values, "metricNavCommandsIssued"), integer(values, "metricNavCommandsSkipped")));
+        status(category, entries, Component.translatable("swarmmobs.panel.budget_report",
+                integer(values, "pathBudgetUsed"), integer(values, "pathBudgetWaiters"),
+                integer(values, "pathBudgetDeferred")));
+        intField(category, entries, values, "swarmmobs.panel.setting.planIntervalTicks", "planIntervalTicks", "perf_plan_interval", 6, "swarmmobs.panel.tip.planIntervalTicks");
+        doubleField(category, entries, values, "swarmmobs.panel.setting.neighborRadius", "neighborRadius", "perf_neighbor_radius", 16.0, "swarmmobs.panel.tip.neighborRadius");
+        intField(category, entries, values, "swarmmobs.panel.setting.maxNeighbors", "maxNeighbors", "perf_max_neighbors", 12, "swarmmobs.panel.tip.maxNeighbors");
+        doubleField(category, entries, values, "swarmmobs.panel.setting.targetRadius", "targetRadius", "perf_target_radius", 32.0, "swarmmobs.panel.tip.targetRadius");
+        intField(category, entries, values, "swarmmobs.panel.setting.obstacleProbeInterval", "obstacleProbeInterval", "perf_probe_interval", 6, "swarmmobs.panel.tip.obstacleProbeInterval");
+        intField(category, entries, values, "swarmmobs.panel.setting.targetMemoryTicks", "targetMemoryTicks", "perf_target_memory", 100, "swarmmobs.panel.tip.targetMemoryTicks");
+        intField(category, entries, values, "swarmmobs.panel.setting.searchPhaseTicks", "searchPhaseTicks", "perf_search_phase", 20, "swarmmobs.panel.tip.searchPhaseTicks");
+        toggle(category, entries, values, "swarmmobs.panel.setting.searchTrailCoverage", "searchTrailCoverage", "perf_search_trail", true, "swarmmobs.panel.tip.searchTrailCoverage");
+        intField(category, entries, values, "swarmmobs.panel.setting.obstacleHoldTicks", "obstacleHoldTicks", "perf_obstacle_hold", 12, "swarmmobs.panel.tip.obstacleHoldTicks");
+        intField(category, entries, values, "swarmmobs.panel.setting.tacticalPatternHold", "tacticalPatternHold", "perf_pattern_hold", 12, "swarmmobs.panel.tip.tacticalPatternHold");
+        intField(category, entries, values, "swarmmobs.panel.setting.specializationCandidateHold", "specializationCandidateHold", "perf_specialization_candidate", 12, "swarmmobs.panel.tip.specializationCandidateHold");
+        action(category, entries, "swarmmobs.panel.sampler_start", "perf_sampler_start",
+                "swarmmobs.panel.sampler_start_tip");
+        action(category, entries, "swarmmobs.panel.sampler_stop", "perf_sampler_stop",
+                "swarmmobs.panel.sampler_stop_tip");
+    }
+
+    private static void buildFeatureSwitches(ConfigCategory category, ConfigEntryBuilder entries,
+            Map<String, String> values) {
+        status(category, entries, Component.translatable("swarmmobs.panel.feature_help"));
+        toggle(category, entries, values, "swarmmobs.panel.setting.spiderTerrainEnabled", "spiderTerrainEnabled", "toggle_spider_terrain", true, "swarmmobs.panel.tip.spiderTerrainEnabled");
+        toggle(category, entries, values, "swarmmobs.panel.setting.engineeringPathEvidence", "engineeringPathEvidence", "feature_engineering_path", true, "swarmmobs.panel.tip.engineeringPathEvidence");
+        toggle(category, entries, values, "swarmmobs.panel.setting.colonyEngineeringEnabled", "colonyEngineeringEnabled", "toggle_colony_engineering", false, "swarmmobs.panel.tip.colonyEngineeringEnabled");
+        toggle(category, entries, values, "swarmmobs.panel.setting.nestConnectedCoreGrowth", "nestConnectedCoreGrowth", "feature_nest_connected", false, "swarmmobs.panel.tip.nestConnectedCoreGrowth");
+        toggle(category, entries, values, "swarmmobs.panel.setting.nestColonyRally", "nestColonyRally", "feature_nest_rally", false, "swarmmobs.panel.tip.nestColonyRally");
+        toggle(category, entries, values, "swarmmobs.panel.setting.beeFlowerRecruitment", "beeFlowerRecruitment", "feature_bee_recruitment", false, "swarmmobs.panel.tip.beeFlowerRecruitment");
+        toggle(category, entries, values, "swarmmobs.panel.setting.beeConnectedHiveGrowth", "beeConnectedHiveGrowth", "feature_bee_hive", false, "swarmmobs.panel.tip.beeConnectedHiveGrowth");
+        toggle(category, entries, values, "swarmmobs.panel.setting.beeHoneycombProduction", "beeHoneycombProduction", "feature_bee_honeycomb", false, "swarmmobs.panel.tip.beeHoneycombProduction");
+        toggle(category, entries, values, "swarmmobs.panel.setting.beeColonyShelter", "beeColonyShelter", "feature_bee_shelter", false, "swarmmobs.panel.tip.beeColonyShelter");
+        toggle(category, entries, values, "swarmmobs.panel.setting.herdAlert", "herdAlert", "feature_herd_alert", false, "swarmmobs.panel.tip.herdAlert");
+        toggle(category, entries, values, "swarmmobs.panel.setting.herdDefense", "herdDefense", "feature_herd_defense", false, "swarmmobs.panel.tip.herdDefense");
+        toggle(category, entries, values, "swarmmobs.panel.setting.herdSocialRecovery", "herdSocialRecovery", "feature_herd_recovery", false, "swarmmobs.panel.tip.herdSocialRecovery");
+        toggle(category, entries, values, "swarmmobs.panel.setting.aiAutoUpdate", "aiAutoUpdate", "ai_auto_toggle", false, "swarmmobs.panel.tip.aiAutoUpdate");
+        intField(category, entries, values, "swarmmobs.panel.setting.aiAutoIntervalTicks", "aiAutoIntervalTicks", "feature_ai_interval", 200, "swarmmobs.panel.tip.aiAutoIntervalTicks");
+    }
+
+    private static Component labelComponent(String label, String action) {
+        String impact = switch (action) {
+            case "perf_plan_interval", "perf_neighbor_radius", "perf_max_neighbors", "perf_target_radius", "perf_probe_interval", "feature_engineering_path", "toggle_colony_engineering", "feature_nest_connected", "feature_bee_hive", "ai_auto_toggle", "feature_ai_interval", "toggle_master", "ai_toggle", "ai_active_toggle", "toggle_engineering", "engineering_radius_delta", "nest_toggle", "nest_visible_expansion_toggle", "nest_lifecycle_toggle", "nest_max_population_delta", "nest_animal_hunt_toggle", "nest_block_gather_toggle", "nest_haul_radius_delta", "toggle_obstacle", "toggle_path_evidence", "nav_path_budget_delta", "comm_radius_delta", "support_position_toggle" -> "high";
+            case "perf_target_memory", "perf_search_phase", "perf_search_trail", "perf_obstacle_hold", "perf_pattern_hold", "perf_specialization_candidate", "toggle_spider_terrain", "feature_nest_rally", "feature_bee_recruitment", "feature_bee_honeycomb", "feature_bee_shelter", "feature_herd_alert", "feature_herd_defense", "feature_herd_recovery", "toggle_division", "toggle_comm", "toggle_prediction", "toggle_walkability", "formation_hysteresis_delta", "role_hysteresis_delta", "specialization_hold_delta", "nest_pheromone_toggle", "nest_pheromone_explore_toggle", "nest_haul_toggle", "nest_gather_interval_delta", "nest_haul_interval_delta", "nest_berry_forage_interval_delta", "nest_interval_delta", "nav_congestion_radius_delta", "nav_lookahead_delta", "search_max_radius_delta" -> "medium";
+            case "specialization_gain_delta", "specialization_decay_delta", "nav_progress_weight_delta",
+                    "nav_lateral_penalty_delta", "nav_path_node_penalty_delta", "nav_path_residual_penalty_delta",
+                    "nest_worker_share_delta", "nest_guard_share_delta" -> "low";
+            default -> "variable";
+        };
+        var color = switch (impact) {
+            case "high" -> net.minecraft.ChatFormatting.RED;
+            case "medium" -> net.minecraft.ChatFormatting.GOLD;
+            case "low" -> net.minecraft.ChatFormatting.GREEN;
+            default -> net.minecraft.ChatFormatting.GRAY;
+        };
+        return Component.translatable("swarmmobs.panel." + impact).withStyle(color)
+                .append(Component.empty().append(localized(label)).withStyle(net.minecraft.ChatFormatting.WHITE));
+    }
+
+    private static Component localized(String value) {
+        return value.startsWith("swarmmobs.panel.") ? Component.translatable(value) : Component.literal(value);
+    }
+
+    private static void status(ConfigCategory category, ConfigEntryBuilder entries, Component value) {
+        category.addEntry(entries.startTextDescription(value).build());
     }
 
     private static void buildOverview(
@@ -960,9 +1036,9 @@ public final class SwarmClothControlScreen {
             String tooltip
     ) {
         boolean initial = bool(values, key);
-        category.addEntry(entries.startBooleanToggle(Component.literal(label), initial)
+        category.addEntry(entries.startBooleanToggle(labelComponent(label, action), initial)
                 .setDefaultValue(defaultValue)
-                .setTooltip(Component.literal(tooltip))
+                .setTooltip(localized(tooltip))
                 .setSaveConsumer(next -> {
                     if (next != initial) {
                         SwarmControlClient.sendAction("set:" + action, next ? 1.0 : 0.0);
@@ -982,9 +1058,9 @@ public final class SwarmClothControlScreen {
             String tooltip
     ) {
         int initial = integer(values, key);
-        category.addEntry(entries.startIntField(Component.literal(label), initial)
+        category.addEntry(entries.startIntField(labelComponent(label, action), initial)
                 .setDefaultValue(defaultValue)
-                .setTooltip(Component.literal(tooltip))
+                .setTooltip(localized(tooltip))
                 .setSaveConsumer(next -> {
                     if (next != initial) {
                         SwarmControlClient.sendAction("set:" + action, next);
@@ -1004,9 +1080,9 @@ public final class SwarmClothControlScreen {
             String tooltip
     ) {
         double initial = number(values, key);
-        category.addEntry(entries.startDoubleField(Component.literal(label), initial)
+        category.addEntry(entries.startDoubleField(labelComponent(label, action), initial)
                 .setDefaultValue(defaultValue)
-                .setTooltip(Component.literal(tooltip))
+                .setTooltip(localized(tooltip))
                 .setSaveConsumer(next -> {
                     if (Math.abs(next - initial) > 1.0e-9) {
                         SwarmControlClient.sendAction("set:" + action, next);
@@ -1022,9 +1098,9 @@ public final class SwarmClothControlScreen {
             String action,
             String tooltip
     ) {
-        category.addEntry(entries.startBooleanToggle(Component.literal(label), false)
+        category.addEntry(entries.startBooleanToggle(localized(label), false)
                 .setDefaultValue(false)
-                .setTooltip(Component.literal(tooltip))
+                .setTooltip(localized(tooltip))
                 .setSaveConsumer(run -> {
                     if (run) {
                         SwarmControlClient.sendAction(action, 0.0);
