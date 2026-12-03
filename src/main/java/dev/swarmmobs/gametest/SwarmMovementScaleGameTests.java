@@ -62,6 +62,13 @@ public final class SwarmMovementScaleGameTests {
         runScale(helper, 200, 600, true);
     }
 
+    @PrefixGameTestTemplate(false)
+    @GameTest(batch = "swarm_live_dense_300", templateNamespace = SwarmMobs.MOD_ID,
+            template = TEMPLATE, timeoutTicks = 660)
+    public static void liveThreeHundredMobDenseNavigation(GameTestHelper helper) {
+        runScale(helper, 300, 600, true);
+    }
+
     private static void runScale(GameTestHelper helper, int count) {
         runScale(helper, count, SAMPLE_TICKS, false);
     }
@@ -98,9 +105,9 @@ public final class SwarmMovementScaleGameTests {
             player.setInvulnerable(true);
 
             for (int i = 0; i < count; i++) {
-                int columns = count > 100 ? 20 : 10;
+                int columns = count > 200 ? 25 : count > 100 ? 20 : 10;
                 int x = count > 100 ? 3 + i % columns : 7 + (i % columns) * 2;
-                int z = 11 + (i / columns) * 2;
+                int z = (count > 200 ? 7 : 11) + (i / columns) * 2;
                 BlockPos spawn = new BlockPos(x, 1, z);
                 PathfinderMob mob = switch (i % 4) {
                     case 0 -> helper.spawn(EntityType.ZOMBIE, spawn);
@@ -117,6 +124,7 @@ public final class SwarmMovementScaleGameTests {
             var budgetBefore = SwarmPathBudgetRegistry.snapshot(level);
             var commandBefore = SwarmNavigationCommandTelemetry.snapshot(level);
             ServerTickSampler.start(server);
+            int[] checkpointPeakNeighbors = {0};
             if (movingTarget) {
                 // Fixed in-arena waypoints keep the player on the floor.
                 // These are real player positions, not synthetic observations.
@@ -128,20 +136,27 @@ public final class SwarmMovementScaleGameTests {
                     helper.runAfterDelay(at, () -> {
                         Vec3 next = helper.absoluteVec(new Vec3(point[0], 1.0, point[1]));
                         player.setPos(next.x, next.y, next.z);
-                        long living = mobs.stream().filter(PathfinderMob::isAlive).count();
-                        long tracking = mobs.stream().filter(PathfinderMob::isAlive)
-                                .filter(mob -> player.getUUID().equals(mob.getData(
-                                        SwarmAttachments.AGENT_STATE.get()).targetId())).count();
+                        int living = 0, tracking = 0, navigating = 0, neighbors = 0;
+                        for (PathfinderMob mob : mobs) {
+                            if (!mob.isAlive()) continue;
+                            living++;
+                            var state = mob.getData(SwarmAttachments.AGENT_STATE.get());
+                            if (player.getUUID().equals(state.targetId())) tracking++;
+                            if (!mob.getNavigation().isDone()) navigating++;
+                            neighbors = Math.max(neighbors, state.neighborCount());
+                        }
+                        checkpointPeakNeighbors[0] = Math.max(checkpointPeakNeighbors[0], neighbors);
                         System.out.printf(Locale.ROOT,
-                                "SWARM_ENDURANCE_CHECKPOINT mobs=%d tick=%d alive=%d tracking=%d%n",
-                                count, at, living, tracking);
+                                "SWARM_ENDURANCE_CHECKPOINT mobs=%d tick=%d alive=%d tracking=%d navigating=%d maxNeighbors=%d%n",
+                                count, at, living, tracking, navigating, neighbors);
                     });
                 }
             }
             helper.runAfterDelay(sampleTicks, () -> {
                 try {
                     int alive = 0, moved = 0, targeted = 0, activeNavigation = 0;
-                    int nearPlannedPoint = 0, peakNeighbors = 0;
+                    int nearPlannedPoint = 0, peakNeighbors = checkpointPeakNeighbors[0];
+                    int livingTargeted = 0;
                     long queries = 0, rejections = 0, roleChanges = 0;
                     long acceptedCommands = 0, arrivedWaypoints = 0;
                     long formationSlotSwitches = 0, specializationSwitches = 0;
@@ -159,7 +174,11 @@ public final class SwarmMovementScaleGameTests {
                         totalDisplacement += displacement;
                         species.displacement += displacement;
                         if (mob.isAlive()) { alive++; species.alive++; }
-                        if (player.getUUID().equals(state.targetId())) { targeted++; species.targeted++; }
+                        if (player.getUUID().equals(state.targetId())) {
+                            targeted++;
+                            species.targeted++;
+                            if (mob.isAlive()) livingTargeted++;
+                        }
                         if (mob.isAlive() && !mob.getNavigation().isDone()) { activeNavigation++; species.activeNavigation++; }
                         if (mob.isAlive() && state.hasDestination()
                                 && Math.hypot(mob.getX() - state.destinationX(),
@@ -199,6 +218,9 @@ public final class SwarmMovementScaleGameTests {
                             budgetAfter.reservationsGranted() - budgetBefore.reservationsGranted(),
                             budgetAfter.reservationsDeferred() - budgetBefore.reservationsDeferred());
                     System.out.println("SWARM_LIVE_SCALE " + count + " " + tickReport);
+                    System.out.printf(Locale.ROOT,
+                            "SWARM_LIVING_TRACKING mobs=%d alive=%d tracking=%d%n",
+                            count, alive, livingTargeted);
                     bySpecies.forEach((name, sample) -> System.out.printf(Locale.ROOT,
                             "SWARM_SPECIES mobs=%s count=%d alive=%d moved=%d targeted=%d activeNavigation=%d meanDisplacement=%.3f acceptedCommands=%d arrivedWaypoints=%d roleChanges=%d formationSlotSwitches=%d specializationSwitches=%d pathQueries=%d commandRejections=%d%n",
                             name, sample.total, sample.alive, sample.moved, sample.targeted,
@@ -215,9 +237,11 @@ public final class SwarmMovementScaleGameTests {
                         return;
                     }
                     if (movingTarget && (alive == 0 || activeNavigation == 0
-                            || targeted < Math.max(2, count / 5))) {
+                            || targeted < Math.max(2, count / 5)
+                            || livingTargeted * 5 < alive * 4)) {
                         helper.fail("Moving-target navigation lost activity: alive=" + alive
-                                + " activeNavigation=" + activeNavigation + " targeted=" + targeted);
+                                + " activeNavigation=" + activeNavigation + " targeted=" + targeted
+                                + " livingTargeted=" + livingTargeted);
                         return;
                     }
                     if (peakNeighbors > SwarmConfig.MAX_NEIGHBORS.get()) {

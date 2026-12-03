@@ -15,6 +15,11 @@ public final class SwarmNavigationCommandPolicy {
     // still reacts to quarter-block shifts. Larger changes remain immediate.
     private static final double ACTIVE_TARGET_CHANGE_SQUARED = 0.5 * 0.5;
     private static final double DONE_TARGET_CHANGE_SQUARED = 0.25 * 0.25;
+    // Coalesce moderate horizontal formation updates for a short interval
+    // while a native path is still active. A large shift, vertical change,
+    // or speed change still bypasses this guard.
+    private static final double URGENT_TARGET_CHANGE_SQUARED = 1.25 * 1.25;
+    private static final long ACTIVE_MODERATE_CHANGE_TICKS = 4;
     private static final double VERTICAL_CHANGE = 0.5;
     private static final double SPEED_CHANGE = 0.05;
 
@@ -43,14 +48,17 @@ public final class SwarmNavigationCommandPolicy {
         double dz = z - lastZ;
         double targetChangeSquared = navigationDone
                 ? DONE_TARGET_CHANGE_SQUARED : ACTIVE_TARGET_CHANGE_SQUARED;
-        if (dx * dx + dz * dz > targetChangeSquared
-                || Math.abs(y - lastY) > VERTICAL_CHANGE) {
+        double horizontalShiftSquared = dx * dx + dz * dz;
+        long elapsed = tick - lastCommandTick;
+        if (Math.abs(y - lastY) > VERTICAL_CHANGE
+                || horizontalShiftSquared > URGENT_TARGET_CHANGE_SQUARED
+                || (horizontalShiftSquared > targetChangeSquared
+                    && (navigationDone || elapsed >= ACTIVE_MODERATE_CHANGE_TICKS))) {
             return Decision.TARGET_CHANGED;
         }
         if (Math.abs(speed - lastSpeed) > SPEED_CHANGE) {
             return Decision.SPEED_CHANGED;
         }
-        long elapsed = tick - lastCommandTick;
         if (navigationDone && elapsed >= DONE_RETRY_TICKS) {
             return Decision.RETRY_DONE;
         }
