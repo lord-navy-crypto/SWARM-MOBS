@@ -3,6 +3,11 @@ package dev.swarmmobs.gametest;
 import dev.swarmmobs.SwarmMobs;
 import dev.swarmmobs.ai.SwarmAiActiveState;
 import dev.swarmmobs.ai.SwarmStrategyDecision;
+import dev.swarmmobs.config.SwarmConfig;
+import dev.swarmmobs.debug.ServerTickSampler;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.monster.Zombie;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerLevel;
@@ -81,6 +86,39 @@ public final class SwarmAiDimensionGameTests {
             SwarmAiActiveState.clear(netherId);
             SwarmAiActiveState.clear(endId);
         }
+    }
+
+    @PrefixGameTestTemplate(false)
+    @GameTest(batch = "swarm_ai_performance_sampling",
+            templateNamespace = SwarmMobs.MOD_ID,
+            template = TEMPLATE,
+            timeoutTicks = 40)
+    public static void performanceSamplerMeasuresSupportedSwarmEntityHandler(
+            GameTestHelper helper) {
+        var server = helper.getLevel().getServer();
+        boolean previousEnabled = SwarmConfig.ENABLED.get();
+        SwarmConfig.ENABLED.set(true);
+        ServerTickSampler.start(server);
+
+        Zombie zombie = helper.spawn(EntityType.ZOMBIE, new BlockPos(2, 1, 2));
+        zombie.setNoAi(false);
+
+        helper.runAfterDelay(8, () -> {
+            String report = ServerTickSampler.report(server);
+            ServerTickSampler.stop(server);
+            SwarmConfig.ENABLED.set(previousEnabled);
+
+            if (!report.matches("(?s).*SwarmMobEvents handler: calls=[1-9][0-9]*,.*")) {
+                helper.fail("Performance sampler did not record supported Swarm entity-handler calls: "
+                        + report);
+                return;
+            }
+            if (!report.contains("p95=") || !report.contains("max=")) {
+                helper.fail("Performance sampler omitted handler latency distribution: " + report);
+                return;
+            }
+            helper.succeed();
+        });
     }
 
     private static SwarmStrategyDecision decision(SwarmStrategyDecision.Mode mode) {

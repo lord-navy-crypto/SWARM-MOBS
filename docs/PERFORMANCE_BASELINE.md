@@ -8,14 +8,21 @@ measured speedups from the neighbor/congestion refactor; those must be measured.
 For each test, compare both Swarm enabled and disabled, using the same world,
 difficulty, entity distribution, render distance, simulation distance and seed.
 
-| Entities | Scenarios |
-| ---: | --- |
-| 10 | open field, dense walls, small base |
-| 50 | open field, dense walls, small base |
-| 100 | open field, dense walls, small base |
-| 200 | open field, dense walls, small base |
+| Entities | Scenarios | Test tier |
+| ---: | --- | --- |
+| 10 | open field, dense walls, small base | smoke |
+| 50 | open field, dense walls, small base | normal |
+| 100 | open field, dense walls, small base | normal |
+| 200 | open field, dense walls, small base | normal |
+| 300 | open field, dense walls, small base | heavy |
+| 500 | open field, dense walls, small base | stress |
+| 1,000 | open field, dense walls, small base | isolated stress |
 
-Capture 3 independent runs per row after warmup.
+Capture 3 independent runs per row after warmup. The 500- and 1,000-agent
+tiers should run in a dedicated test world with a fixed simulation distance;
+do not force-load additional chunks merely to reach the target count. Record
+the actual supported-agent count at the start and end of each run, because
+despawns and chunk unloading can invalidate a nominal spawn count.
 
 ## Measurements
 
@@ -196,15 +203,25 @@ to the direct visible-player selection path.
 Operator commands: `/swarmmobs performance start` resets and enables a new
 sample; `/swarmmobs performance status` reads it; `/swarmmobs performance stop`
 freezes the sample for inspection. The sampler is off by default, lives only on
-the logical server, and does not alter entity behavior. It records the elapsed
-wall-clock interval between NeoForge ServerTickEvent.Pre and Post, not the
-inter-tick sleep or isolated mod CPU time. Its listener ordering can omit work
-outside those event boundaries. The most recent 1,200 completed samples are
-retained (about 60 seconds at 20 TPS). Reports include count, mean, nearest-rank
-p95, max, and count above 50 ms; status sorting occurs only on request. Starting
-or stopping mid-tick discards any partial sample. Repeat comparable measurements
-with the same world and settings, after warmup; this is not an automatic TPS or
-per-mod attribution measurement.
+the logical server, and does not alter entity behavior.
+
+The first report is the elapsed wall-clock interval between
+NeoForge ServerTickEvent.Pre and Post, not the inter-tick sleep or isolated mod
+CPU time. Its listener ordering can omit work outside those event boundaries.
+The most recent 1,200 completed server-tick samples are retained (about 60
+seconds at 20 TPS).
+
+The report also measures the duration of this mod's
+`SwarmMobEvents.onEntityTick` handler for supported, alive server-side mobs.
+It reports the total number of sampled handler calls and the rolling mean,
+nearest-rank p95, and maximum across the most recent 1,200 entity-handler
+samples. This is a direct measurement of this one event listener's wall time,
+not total Swarm CPU, vanilla goal execution, other mod hooks, or server MSPT.
+When sampling is off, the per-entity path returns before `System.nanoTime()`
+and before the per-server session lookup. Starting or stopping mid-tick
+discards any partial server-tick sample; a handler sample interrupted by stop
+is discarded. Repeat comparable measurements with the same world and settings,
+after warmup.
 
 ## Vanilla bee cooperative construction
 

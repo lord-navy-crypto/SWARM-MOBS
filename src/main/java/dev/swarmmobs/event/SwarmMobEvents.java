@@ -61,6 +61,7 @@ import dev.swarmmobs.ai.SwarmCognitiveDirector;
 import dev.swarmmobs.config.SwarmConfig;
 import dev.swarmmobs.data.SwarmAttachments;
 import dev.swarmmobs.debug.SwarmDebugParticles;
+import dev.swarmmobs.debug.ServerTickSampler;
 import dev.swarmmobs.goal.SwarmColonyRallyGoal;
 import dev.swarmmobs.goal.SwarmApproachGoal;
 import dev.swarmmobs.goal.SwarmIdleNestGoal;
@@ -155,6 +156,15 @@ public final class SwarmMobEvents {
             return;
         }
 
+        long sampleStart = ServerTickSampler.beginSwarmEntityTick(level.getServer());
+        try {
+            tickSupportedMob(level, mob);
+        } finally {
+            ServerTickSampler.endSwarmEntityTick(level.getServer(), sampleStart);
+        }
+    }
+
+    private static void tickSupportedMob(ServerLevel level, PathfinderMob mob) {
         long gameTick = level.getGameTime();
         // Census is cheap and independent of combat planning cadence.
         // NoAI entities can still be real resident mobs in test worlds.
