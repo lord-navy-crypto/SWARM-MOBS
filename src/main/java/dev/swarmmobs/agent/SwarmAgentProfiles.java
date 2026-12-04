@@ -3,6 +3,8 @@ package dev.swarmmobs.agent;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.PathfinderMob;
 import net.minecraft.world.entity.monster.Zombie;
+import dev.swarmmobs.playerhunter.PlayerHunter;
+import dev.swarmmobs.registry.SwarmEntities;
 
 /**
  * Capability mapping for supported heterogeneous swarm members.
@@ -22,13 +24,17 @@ public final class SwarmAgentProfiles {
     }
 
     public static boolean isSupportedType(EntityType<?> type) {
-        return type == EntityType.ZOMBIE
+        return type == SwarmEntities.PLAYER_HUNTER.get()
+                || type == EntityType.ZOMBIE
                 || type == EntityType.SKELETON
                 || type == EntityType.SPIDER
                 || type == EntityType.CREEPER;
     }
 
     public static SwarmAgentProfile profile(PathfinderMob mob) {
+        if (mob instanceof PlayerHunter hunter) {
+            return hunter.prefersRangedSupport() ? RANGED_SUPPORT : ASSAULT;
+        }
         if (mob.getType() == EntityType.SKELETON) return RANGED_SUPPORT;
         if (mob.getType() == EntityType.SPIDER) return FLANKER;
         if (mob.getType() == EntityType.CREEPER) return BREACHER;

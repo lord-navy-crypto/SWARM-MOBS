@@ -69,5 +69,7 @@
   "swarmmobs.panel.setting.aiAutoUpdate": "本地 AI 自动更新",
   "swarmmobs.panel.tip.aiAutoUpdate": "需要总开关、本地 Ollama 和主动策略；会增加外部模型负载。",
   "swarmmobs.panel.setting.aiAutoIntervalTicks": "AI 自动更新间隔（ticks）",
-  "swarmmobs.panel.tip.aiAutoIntervalTicks": "增大减少模型请求；模型负载不同于服务器 Tick 耗时。 范围 100–2400；默认 200。"
+  "swarmmobs.panel.tip.aiAutoIntervalTicks": "增大减少模型请求；模型负载不同于服务器 Tick 耗时。 范围 100–2400；默认 200。",
+  "entity.swarmmobs.player_hunter": "玩家猎手",
+  "item.swarmmobs.player_hunter_spawn_egg": "玩家猎手刷怪蛋"
 }

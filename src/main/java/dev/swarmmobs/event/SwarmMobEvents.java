@@ -62,6 +62,7 @@ import dev.swarmmobs.config.SwarmConfig;
 import dev.swarmmobs.data.SwarmAttachments;
 import dev.swarmmobs.debug.SwarmDebugParticles;
 import dev.swarmmobs.debug.ServerTickSampler;
+import dev.swarmmobs.playerhunter.PlayerHunter;
 import dev.swarmmobs.goal.SwarmColonyRallyGoal;
 import dev.swarmmobs.goal.SwarmApproachGoal;
 import dev.swarmmobs.goal.SwarmIdleNestGoal;
@@ -117,6 +118,9 @@ public final class SwarmMobEvents {
             mob.goalSelector.addGoal(0, new SwarmSkeletonBowGoal(skeleton));
         } else if (mob instanceof Creeper creeper) {
             mob.goalSelector.addGoal(0, new SwarmCreeperSwellGoal(creeper));
+        } else if (mob instanceof PlayerHunter) {
+            // Player Hunter owns weapon, shield, utility and adaptive-form decisions.
+            // It still receives the shared Swarm approach/formation controller below.
         } else if (mob instanceof Zombie zombie) {
             // Active allied fuse is a rare, urgent MOVE handoff; otherwise
             // this never activates and existing engineering/melee remain intact.
@@ -131,7 +135,7 @@ public final class SwarmMobEvents {
         mob.goalSelector.addGoal(1, new SwarmApproachGoal(mob));
         // Mobilization is intentionally below all direct combat handoffs.
         mob.goalSelector.addGoal(5, new SwarmColonyRallyGoal(mob));
-        if (mob instanceof Zombie builder) {
+        if (mob instanceof Zombie builder && !(mob instanceof PlayerHunter)) {
             mob.goalSelector.addGoal(2, new SwarmIdleNestGoal(builder));
             // Voluntary local-worker foraging yields to vanilla combat and
             // high-priority engineering, and is OFF until explicitly enabled.
@@ -168,8 +172,9 @@ public final class SwarmMobEvents {
         long gameTick = level.getGameTime();
         // Census is cheap and independent of combat planning cadence.
         // NoAI entities can still be real resident mobs in test worlds.
-        if (SwarmConfig.NEST_CONNECTED_CORE_GROWTH_ENABLED.get()
-                || SwarmConfig.NEST_COLONY_RALLY_ENABLED.get()) {
+        if (!(mob instanceof PlayerHunter)
+                && (SwarmConfig.NEST_CONNECTED_CORE_GROWTH_ENABLED.get()
+                || SwarmConfig.NEST_COLONY_RALLY_ENABLED.get())) {
             ColonyPopulationRegistry.observe(level, mob, gameTick);
         }
         if (mob.isNoAi()) return;
