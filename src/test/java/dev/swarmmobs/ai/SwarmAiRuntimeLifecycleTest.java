@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class SwarmAiRuntimeLifecycleTest {
+    private static final String DIMENSION = "test:overworld";
 
     @AfterEach
     void resetState() {
@@ -14,7 +15,7 @@ class SwarmAiRuntimeLifecycleTest {
 
     @Test
     void serverStopReturnsOptionalAiStateToDeterministicBaseline() {
-        SwarmAiActiveState.consider(
+        SwarmAiActiveState.consider(DIMENSION,
                 new SwarmStrategyDecision(
                         SwarmStrategyDecision.Mode.ENCIRCLE,
                         1.2,
@@ -43,12 +44,12 @@ class SwarmAiRuntimeLifecycleTest {
                 42L
         );
 
-        assertTrue(SwarmAiActiveState.snapshot(410L).active());
+        assertTrue(SwarmAiActiveState.snapshot(DIMENSION,410L).active());
         assertEquals(SwarmAiShadowState.Status.SUCCESS, SwarmAiShadowState.snapshot().status());
 
         SwarmAiRuntimeLifecycle.resetAiState();
 
-        var active = SwarmAiActiveState.snapshot(1L);
+        var active = SwarmAiActiveState.snapshot(DIMENSION,1L);
         var shadow = SwarmAiShadowState.snapshot();
         assertFalse(active.active());
         assertEquals(1.0, active.formationRadiusMultiplier(), 1.0e-9);

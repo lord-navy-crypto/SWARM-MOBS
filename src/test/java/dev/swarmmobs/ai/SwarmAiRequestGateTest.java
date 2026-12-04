@@ -59,4 +59,22 @@ class SwarmAiRequestGateTest {
         assertFalse(gate.isInFlight());
         assertTrue(gate.tryBegin().isPresent());
     }
+
+    @Test
+    void completedRequestCannotReleaseTheNextRequestsSlot() {
+        SwarmAiRequestGate gate = new SwarmAiRequestGate();
+        long completedToken = gate.tryBegin().orElseThrow();
+        gate.finish(completedToken);
+
+        long nextToken = gate.tryBegin().orElseThrow();
+        assertNotEquals(completedToken, nextToken);
+
+        gate.finish(completedToken);
+
+        assertTrue(gate.isInFlight());
+        assertTrue(gate.isCurrent(nextToken));
+        gate.finish(nextToken);
+        assertFalse(gate.isInFlight());
+    }
+
 }

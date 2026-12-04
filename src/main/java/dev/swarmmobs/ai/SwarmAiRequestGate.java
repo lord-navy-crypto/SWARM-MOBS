@@ -5,37 +5,46 @@ import java.util.OptionalLong;
 /**
  * Single-flight gate for asynchronous AI requests.
  *
- * A reset advances the generation and invalidates every outstanding request.
- * A stale completion can therefore never release a newer request's slot.
+ * Every request receives a unique token. Reset invalidates the active token,
+ * and a late completion can never release a newer request's slot.
  */
 public final class SwarmAiRequestGate {
-    private long generation;
-    private boolean inFlight;
+    private static final long IDLE = Long.MIN_VALUE;
+
+    private long nextToken;
+    private volatile long inFlightToken = IDLE;
 
     public synchronized OptionalLong tryBegin() {
-        if (inFlight) {
+        if (inFlightToken != IDLE) {
             return OptionalLong.empty();
         }
-        inFlight = true;
-        return OptionalLong.of(generation);
+        long token = ++nextToken;
+        if (token == IDLE) {
+            token = ++nextToken;
+        }
+        inFlightToken = token;
+        return OptionalLong.of(token);
     }
 
-    public synchronized boolean isCurrent(long requestGeneration) {
-        return inFlight && requestGeneration == generation;
+    public boolean isCurrent(long requestToken) {
+        return inFlightToken == requestToken;
     }
 
-    public synchronized void finish(long requestGeneration) {
-        if (inFlight && requestGeneration == generation) {
-            inFlight = false;
+    public synchronized void finish(long requestToken) {
+        if (inFlightToken == requestToken) {
+            inFlightToken = IDLE;
         }
     }
 
     public synchronized void reset() {
-        generation++;
-        inFlight = false;
+        inFlightToken = IDLE;
+        nextToken++;
+        if (nextToken == IDLE) {
+            nextToken++;
+        }
     }
 
-    public synchronized boolean isInFlight() {
-        return inFlight;
+    public boolean isInFlight() {
+        return inFlightToken != IDLE;
     }
 }

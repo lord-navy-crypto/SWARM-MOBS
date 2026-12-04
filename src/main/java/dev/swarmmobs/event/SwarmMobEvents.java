@@ -326,7 +326,7 @@ public final class SwarmMobEvents {
                         SwarmConfig.EXTERNAL_AI_ENABLED.get(),
                         SwarmConfig.EXTERNAL_AI_ACTIVE_ENABLED.get()
                 )
-                        ? SwarmAiActiveState.snapshot(gameTick)
+                        ? SwarmAiActiveState.snapshot(level.dimension().location().toString(), gameTick)
                         : null;
 
         SwarmRole candidateRole = SwarmAgentProfiles.tacticalRole(

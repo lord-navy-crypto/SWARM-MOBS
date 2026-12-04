@@ -354,7 +354,7 @@ public final class SwarmCommands {
     }
 
     private static int aiActiveStatus(CommandSourceStack source) {
-        var active = SwarmAiActiveState.snapshot(source.getLevel().getGameTime());
+        var active = SwarmAiActiveState.snapshot(source.getLevel().dimension().location().toString(), source.getLevel().getGameTime());
         source.sendSuccess(
                 () -> Component.literal(String.format(
                         java.util.Locale.ROOT,

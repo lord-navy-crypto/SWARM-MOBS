@@ -83,6 +83,7 @@ public final class SwarmAiShadowService {
                                         SwarmConfig.EXTERNAL_AI_ACTIVE_ENABLED.get()
                                 )) {
                             SwarmAiActiveState.consider(
+                                    level.dimension().location().toString(),
                                     decision,
                                     level.getGameTime(),
                                     SwarmConfig.EXTERNAL_AI_ACTIVE_TTL_TICKS.get(),
