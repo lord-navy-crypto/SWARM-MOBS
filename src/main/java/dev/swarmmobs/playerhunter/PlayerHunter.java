@@ -1,6 +1,8 @@
 package dev.swarmmobs.playerhunter;
 
 import dev.swarmmobs.agent.SwarmAgentProfiles;
+import dev.swarmmobs.algorithm.TargetObservation;
+import dev.swarmmobs.algorithm.TargetPredictionPolicy;
 import dev.swarmmobs.playerhunter.PlayerHunterTacticsPolicy.Decision;
 import dev.swarmmobs.playerhunter.PlayerHunterTacticsPolicy.Form;
 import dev.swarmmobs.playerhunter.PlayerHunterTacticsPolicy.Utility;
@@ -41,6 +43,7 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.item.SwordItem;
 import net.minecraft.world.item.alchemy.PotionContents;
 import net.minecraft.world.item.alchemy.Potions;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.ServerLevelAccessor;
 import net.minecraft.world.level.block.Blocks;
@@ -72,6 +75,7 @@ public final class PlayerHunter extends Zombie implements RangedAttackMob {
     private long nextBrainTick;
     private long nextPickupTick;
     private long nextCommandTick;
+    private long nextUtilityTick;
     private BlockPos temporaryWaterPos;
     private long temporaryWaterExpiresAt = Long.MIN_VALUE;
     private BlockPos temporaryLavaPos;
@@ -277,6 +281,32 @@ public final class PlayerHunter extends Zombie implements RangedAttackMob {
                 || targetWeapon.getItem() instanceof CrossbowItem
                 || targetWeapon.is(Items.TRIDENT);
         boolean safeLavaTrap = isSafeLavaTrapCell(target.blockPosition());
+        Vec3 targetVelocity = target.getDeltaMovement();
+        Vec3 targetToHunter = position().subtract(target.position()).normalize();
+        double radialMotion = targetVelocity.dot(targetToHunter);
+        double horizontalSpeed = targetVelocity.horizontalDistance();
+        boolean retreating = radialMotion < -0.045;
+        boolean strafing = horizontalSpeed > 0.08
+                && Math.abs(radialMotion) < horizontalSpeed * 0.55;
+        boolean aimingAtHunter = target.getLookAngle().dot(targetToHunter) > 0.62;
+        ItemStack activeUse = target.getUseItem();
+        boolean usingRangedWeapon = target.isUsingItem()
+                && (activeUse.getItem() instanceof BowItem
+                    || activeUse.getItem() instanceof CrossbowItem
+                    || activeUse.is(Items.TRIDENT));
+        boolean targetHasShield = target.getOffhandItem().is(Items.SHIELD)
+                || target.getMainHandItem().is(Items.SHIELD);
+
+        Threat threat = new Threat(
+                target.isSprinting(),
+                retreating,
+                strafing,
+                !target.onGround(),
+                aimingAtHunter,
+                targetHasShield,
+                usingRangedWeapon,
+                target.isInWaterOrBubble()
+        );
 
         Decision decision = PlayerHunterTacticsPolicy.choose(new PlayerHunterTacticsPolicy.Context(
                 distance,
@@ -291,36 +321,22 @@ public final class PlayerHunter extends Zombie implements RangedAttackMob {
                 isOnFire(),
                 fallDistance > 4.5F,
                 hasLineOfSight(target),
-                hasWeapon(Items.IRON_SWORD) || hasWeapon(Items.STONE_SWORD)
-                        || getMainHandItem().getItem() instanceof SwordItem,
-                hasWeapon(Items.IRON_AXE) || hasWeapon(Items.STONE_AXE)
-                        || getMainHandItem().getItem() instanceof AxeItem,
-                hasWeapon(Items.BOW) || getMainHandItem().getItem() instanceof BowItem,
+                hasWeaponType(SwordItem.class),
+                hasWeaponType(AxeItem.class),
+                hasWeaponType(BowItem.class) && hasWeapon(Items.ARROW),
                 getOffhandItem().is(Items.SHIELD) || hasWeapon(Items.SHIELD),
-                hasWeapon(Items.POTION),
+                hasHealingPotion(),
                 hasWeapon(Items.SPLASH_POTION),
                 hasWeapon(Items.ENDER_PEARL),
                 hasWeapon(Items.WATER_BUCKET),
                 hasWeapon(Items.LAVA_BUCKET),
                 safeLavaTrap,
                 groupLeader
-        ));
+        ), threat);
 
-        switch (decision.weapon()) {
-            case SWORD -> {
-                if (hasWeapon(Items.IRON_SWORD)) switchWeapon(Items.IRON_SWORD);
-                else if (hasWeapon(Items.STONE_SWORD)) switchWeapon(Items.STONE_SWORD);
-            }
-            case AXE -> {
-                if (hasWeapon(Items.IRON_AXE)) switchWeapon(Items.IRON_AXE);
-                else if (hasWeapon(Items.STONE_AXE)) switchWeapon(Items.STONE_AXE);
-            }
-            case BOW -> {
-                if (hasWeapon(Items.BOW)) switchWeapon(Items.BOW);
-            }
-        }
+        switchWeaponType(decision.weapon());
 
-        if (decision.raiseShield() && !getMainHandItem().is(Items.BOW)) {
+        if (decision.raiseShield() && !(getMainHandItem().getItem() instanceof BowItem)) {
             equipShieldIfNeeded();
             if (getOffhandItem().is(Items.SHIELD) && !isUsingItem()) {
                 startUsingItem(InteractionHand.OFF_HAND);
@@ -329,13 +345,17 @@ public final class PlayerHunter extends Zombie implements RangedAttackMob {
             stopUsingItem();
         }
 
-        switch (decision.utility()) {
-            case WATER_BUCKET -> useWaterBucketDefensively();
-            case HEALING_POTION -> useHealingPotion();
-            case ENDER_PEARL -> useEnderPearl(target);
-            case LAVA_BUCKET -> useLavaBucketTrap(target);
-            case SPLASH_POTION -> throwSplashPotion(target);
-            case NONE -> { }
+        long now = level().getGameTime();
+        if (decision.utility() != Utility.NONE && now >= nextUtilityTick) {
+            switch (decision.utility()) {
+                case WATER_BUCKET -> useWaterBucketDefensively();
+                case HEALING_POTION -> useHealingPotion();
+                case ENDER_PEARL -> useEnderPearl(target);
+                case LAVA_BUCKET -> useLavaBucketTrap(target);
+                case SPLASH_POTION -> throwSplashPotion(target);
+                case NONE -> { }
+            }
+            nextUtilityTick = now + utilityCooldown(decision.utility());
         }
     }
 
@@ -358,14 +378,64 @@ public final class PlayerHunter extends Zombie implements RangedAttackMob {
                 && level().getBlockState(right).blocksMotion();
     }
 
-    private void switchWeapon(Item weapon) {
-        if (getMainHandItem().is(weapon)) return;
-        int slot = findItem(weapon);
-        if (slot < 0) return;
+    private void switchWeaponType(Weapon weapon) {
+        Class<? extends Item> type = switch (weapon) {
+            case SWORD -> SwordItem.class;
+            case AXE -> AxeItem.class;
+            case BOW -> BowItem.class;
+        };
+        if (weapon == Weapon.BOW && !hasWeapon(Items.ARROW)) return;
+
         ItemStack current = getMainHandItem();
+        double currentScore = type.isInstance(current.getItem())
+                ? weaponScore(current) : -1.0;
+        int bestSlot = -1;
+        double bestScore = currentScore;
+        for (int i = 0; i < arsenal.getContainerSize(); i++) {
+            ItemStack candidate = arsenal.getItem(i);
+            if (!type.isInstance(candidate.getItem())) continue;
+            double score = weaponScore(candidate);
+            if (score > bestScore) {
+                bestScore = score;
+                bestSlot = i;
+            }
+        }
+        if (bestSlot < 0) return;
         if (!current.isEmpty() && !storeItem(current.copy())) return;
-        ItemStack next = arsenal.removeItem(slot, 1);
+        ItemStack next = arsenal.removeItem(bestSlot, 1);
         if (!next.isEmpty()) setItemSlot(EquipmentSlot.MAINHAND, next);
+    }
+
+    private double weaponScore(ItemStack stack) {
+        Item item = stack.getItem();
+        if (item == Items.NETHERITE_SWORD || item == Items.NETHERITE_AXE) return 10.0;
+        if (item == Items.DIAMOND_SWORD || item == Items.DIAMOND_AXE) return 9.0;
+        if (item == Items.IRON_SWORD || item == Items.IRON_AXE) return 7.0;
+        if (item == Items.STONE_SWORD || item == Items.STONE_AXE) return 5.0;
+        if (item == Items.GOLDEN_SWORD || item == Items.GOLDEN_AXE) return 4.0;
+        if (item == Items.WOODEN_SWORD || item == Items.WOODEN_AXE) return 3.0;
+        if (item instanceof BowItem) return 5.0;
+        return 1.0;
+    }
+
+    private boolean hasWeaponType(Class<? extends Item> type) {
+        if (type.isInstance(getMainHandItem().getItem())
+                || type.isInstance(getOffhandItem().getItem())) return true;
+        for (int i = 0; i < arsenal.getContainerSize(); i++) {
+            if (type.isInstance(arsenal.getItem(i).getItem())) return true;
+        }
+        return false;
+    }
+
+    private int utilityCooldown(Utility utility) {
+        return switch (utility) {
+            case WATER_BUCKET -> 12;
+            case HEALING_POTION -> 40;
+            case ENDER_PEARL -> 50;
+            case LAVA_BUCKET -> 60;
+            case SPLASH_POTION -> 30;
+            case NONE -> 0;
+        };
     }
 
     private void equipShieldIfNeeded() {
@@ -374,13 +444,32 @@ public final class PlayerHunter extends Zombie implements RangedAttackMob {
         if (slot >= 0) setItemSlot(EquipmentSlot.OFFHAND, arsenal.removeItem(slot, 1));
     }
 
+    private boolean isHealingPotion(ItemStack stack) {
+        if (!stack.is(Items.POTION)) return false;
+        PotionContents contents = stack.get(DataComponents.POTION_CONTENTS);
+        return contents != null && contents.potion().is(Potions.HEALING);
+    }
+
+    private int findHealingPotion() {
+        for (int i = 0; i < arsenal.getContainerSize(); i++) {
+            if (isHealingPotion(arsenal.getItem(i))) return i;
+        }
+        return -1;
+    }
+
+    private boolean hasHealingPotion() {
+        return findHealingPotion() >= 0;
+    }
+
     private void useHealingPotion() {
-        ItemStack potion = takeItem(Items.POTION);
+        int slot = findHealingPotion();
+        if (slot < 0) return;
+        ItemStack potion = arsenal.removeItem(slot, 1);
         if (potion.isEmpty()) return;
         heal(Math.min(10.0F, getMaxHealth() - getHealth()));
         addEffect(new MobEffectInstance(MobEffects.REGENERATION, 160, 1));
         addEffect(new MobEffectInstance(MobEffects.ABSORPTION, 100, 0));
-        playSound(SoundEvents.GENERIC_DRINK, 0.9F, 0.9F + random.nextFloat() * 0.2F);
+        playSound(SoundEvents.GENERIC_DRINK, 0.9F, 0.9F + getRandom().nextFloat() * 0.2F);
         storeItem(new ItemStack(Items.GLASS_BOTTLE));
     }
 
@@ -424,30 +513,53 @@ public final class PlayerHunter extends Zombie implements RangedAttackMob {
     }
 
     private void useWaterBucketForFall() {
-        if (hasWeapon(Items.WATER_BUCKET)) {
-            useWaterBucketDefensively();
+        if (temporaryWaterPos != null || level().dimensionType().ultraWarm()
+                || getDeltaMovement().y > -0.35
+                || !hasWeapon(Items.WATER_BUCKET)) {
+            return;
+        }
+
+        BlockPos origin = blockPosition();
+        for (int depth = 0; depth <= 4; depth++) {
+            BlockPos place = origin.below(depth);
+            if (!level().hasChunkAt(place) || !level().hasChunkAt(place.below())) return;
+            if (!level().getBlockState(place).isAir()
+                    || !level().getBlockState(place.below()).blocksMotion()) {
+                continue;
+            }
+
+            ItemStack waterBucket = takeItem(Items.WATER_BUCKET);
+            if (waterBucket.isEmpty()) return;
+            if (level().setBlock(place, Blocks.WATER.defaultBlockState(), 3)) {
+                temporaryWaterPos = place.immutable();
+                temporaryWaterExpiresAt = level().getGameTime() + 30;
+                storeItem(new ItemStack(Items.BUCKET));
+                resetFallDistance();
+                playSound(SoundEvents.BUCKET_EMPTY, 0.8F, 1.0F);
+            } else {
+                storeItem(waterBucket);
+            }
+            return;
         }
     }
 
     private void useWaterBucketDefensively() {
-        ItemStack waterBucket = takeItem(Items.WATER_BUCKET);
-        if (waterBucket.isEmpty()) {
-            clearFire();
-            addEffect(new MobEffectInstance(MobEffects.FIRE_RESISTANCE, 100, 0));
-            return;
-        }
-
+        if (temporaryWaterPos != null || !isOnFire() || level().dimensionType().ultraWarm()) return;
         BlockPos place = blockPosition();
-        if (isSafeLavaTrapCell(place) && level().getBlockState(place).isAir()) {
-            level().setBlock(place, Blocks.WATER.defaultBlockState(), 3);
+        if (!isSafeLavaTrapCell(place)) return;
+
+        ItemStack waterBucket = takeItem(Items.WATER_BUCKET);
+        if (waterBucket.isEmpty()) return;
+        if (level().setBlock(place, Blocks.WATER.defaultBlockState(), 3)) {
             temporaryWaterPos = place.immutable();
-            temporaryWaterExpiresAt = level().getGameTime() + 18;
+            temporaryWaterExpiresAt = level().getGameTime() + 30;
+            clearFire();
+            addEffect(new MobEffectInstance(MobEffects.FIRE_RESISTANCE, 120, 0));
+            storeItem(new ItemStack(Items.BUCKET));
+            playSound(SoundEvents.BUCKET_EMPTY, 0.8F, 1.0F);
+        } else {
+            storeItem(waterBucket);
         }
-        clearFire();
-        resetFallDistance();
-        addEffect(new MobEffectInstance(MobEffects.FIRE_RESISTANCE, 120, 0));
-        storeItem(new ItemStack(Items.BUCKET));
-        playSound(SoundEvents.BUCKET_EMPTY, 0.8F, 1.0F);
     }
 
     private void useLavaBucketTrap(Player target) {
@@ -506,10 +618,9 @@ public final class PlayerHunter extends Zombie implements RangedAttackMob {
 
     private void replaceBucket(Item emptyBucket, Item filledBucket) {
         ItemStack empty = takeItem(emptyBucket);
-        if (empty.isEmpty()) {
-            storeItem(new ItemStack(filledBucket));
-        } else {
-            storeItem(new ItemStack(filledBucket));
+        if (empty.isEmpty()) return;
+        if (!storeItem(new ItemStack(filledBucket))) {
+            storeItem(empty);
         }
     }
 
@@ -558,20 +669,64 @@ public final class PlayerHunter extends Zombie implements RangedAttackMob {
                 || item instanceof AxeItem || item instanceof BowItem
                 || item instanceof CrossbowItem
                 || stack.is(Items.SHIELD) || stack.is(Items.ARROW)
-                || stack.is(Items.POTION) || stack.is(Items.SPLASH_POTION)
+                || isHealingPotion(stack) || stack.is(Items.SPLASH_POTION)
                 || stack.is(Items.ENDER_PEARL) || stack.is(Items.WATER_BUCKET)
                 || stack.is(Items.LAVA_BUCKET) || stack.is(Items.GOLDEN_APPLE)
                 || stack.is(Items.TRIDENT);
     }
 
     private void equipStoredArmor() {
-        for (int i = 0; i < arsenal.getContainerSize(); i++) {
-            ItemStack stack = arsenal.getItem(i);
-            EquipmentSlot slot = armorSlot(stack);
-            if (slot != null && getItemBySlot(slot).isEmpty()) {
-                setItemSlot(slot, arsenal.removeItem(i, 1));
+        EquipmentSlot[] slots = {
+                EquipmentSlot.HEAD, EquipmentSlot.CHEST,
+                EquipmentSlot.LEGS, EquipmentSlot.FEET
+        };
+        for (EquipmentSlot slot : slots) {
+            ItemStack current = getItemBySlot(slot);
+            double currentScore = armorScore(current);
+            int bestIndex = -1;
+            double bestScore = currentScore;
+            for (int i = 0; i < arsenal.getContainerSize(); i++) {
+                ItemStack candidate = arsenal.getItem(i);
+                if (armorSlot(candidate) != slot) continue;
+                double score = armorScore(candidate);
+                if (score > bestScore) {
+                    bestScore = score;
+                    bestIndex = i;
+                }
             }
+            if (bestIndex < 0) continue;
+            if (!current.isEmpty() && !storeItem(current.copy())) continue;
+            ItemStack upgrade = arsenal.removeItem(bestIndex, 1);
+            if (!upgrade.isEmpty()) setItemSlot(slot, upgrade);
         }
+    }
+
+    private double armorScore(ItemStack stack) {
+        if (stack.isEmpty() || armorSlot(stack) == null) return 0.0;
+        Item item = stack.getItem();
+        double tier;
+        if (item == Items.NETHERITE_HELMET || item == Items.NETHERITE_CHESTPLATE
+                || item == Items.NETHERITE_LEGGINGS || item == Items.NETHERITE_BOOTS) {
+            tier = 5.0;
+        } else if (item == Items.DIAMOND_HELMET || item == Items.DIAMOND_CHESTPLATE
+                || item == Items.DIAMOND_LEGGINGS || item == Items.DIAMOND_BOOTS) {
+            tier = 4.0;
+        } else if (item == Items.IRON_HELMET || item == Items.IRON_CHESTPLATE
+                || item == Items.IRON_LEGGINGS || item == Items.IRON_BOOTS) {
+            tier = 3.0;
+        } else if (item == Items.CHAINMAIL_HELMET || item == Items.CHAINMAIL_CHESTPLATE
+                || item == Items.CHAINMAIL_LEGGINGS || item == Items.CHAINMAIL_BOOTS) {
+            tier = 2.2;
+        } else if (item == Items.GOLDEN_HELMET || item == Items.GOLDEN_CHESTPLATE
+                || item == Items.GOLDEN_LEGGINGS || item == Items.GOLDEN_BOOTS) {
+            tier = 2.0;
+        } else {
+            tier = 1.0;
+        }
+        int maximum = stack.getMaxDamage();
+        double durability = maximum <= 0 ? 1.0
+                : 0.55 + 0.45 * (1.0 - stack.getDamageValue() / (double) maximum);
+        return tier * durability;
     }
 
     private EquipmentSlot armorSlot(ItemStack stack) {
@@ -625,11 +780,33 @@ public final class PlayerHunter extends Zombie implements RangedAttackMob {
     public void performRangedAttack(net.minecraft.world.entity.LivingEntity target, float velocity) {
         if (level().isClientSide || !getMainHandItem().is(Items.BOW)) return;
         ItemStack arrowStack = takeItem(Items.ARROW);
-        if (arrowStack.isEmpty()) arrowStack = new ItemStack(Items.ARROW);
+        if (arrowStack.isEmpty()) {
+            switchWeaponType(Weapon.SWORD);
+            return;
+        }
+
         AbstractArrow arrow = ProjectileUtil.getMobArrow(this, arrowStack, velocity, getMainHandItem());
-        double dx = target.getX() - getX();
+        double predictedX = target.getX();
+        double predictedZ = target.getZ();
+        if (target instanceof Player player) {
+            TargetObservation observation = new TargetObservation(
+                    player.getUUID(),
+                    level().getGameTime(),
+                    player.getX(), player.getY(), player.getZ(),
+                    player.getLookAngle().x, player.getLookAngle().z,
+                    player.getDeltaMovement().x, player.getDeltaMovement().z
+            );
+            TargetPredictionPolicy.Prediction prediction = TargetPredictionPolicy.predict(
+                    observation, level().getGameTime(), 0.85, 5, 7, 4.5);
+            if (Double.isFinite(prediction.x()) && Double.isFinite(prediction.z())) {
+                predictedX = prediction.x();
+                predictedZ = prediction.z();
+            }
+        }
+
+        double dx = predictedX - getX();
         double dy = target.getY(0.3333333333333333) - arrow.getY();
-        double dz = target.getZ() - getZ();
+        double dz = predictedZ - getZ();
         double horizontal = Math.sqrt(dx * dx + dz * dz);
         arrow.shoot(dx, dy + horizontal * 0.2, dz, velocity,
                 14 - level().getDifficulty().getId() * 4);
