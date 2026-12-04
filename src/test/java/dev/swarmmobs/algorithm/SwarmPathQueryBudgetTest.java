@@ -136,13 +136,66 @@ class SwarmPathQueryBudgetTest {
     }
 
     @Test
+    void zeroCostRequestCancelsItsPreviouslyQueuedDemand() {
+        var budget = new SwarmPathQueryBudget();
+        assertTrue(budget.tryReserve(A, 0, 8, 8));
+        assertFalse(budget.tryReserve(B, 0, 4, 8));
+        assertEquals(1, budget.snapshot(1, 8).waiters());
+
+        assertTrue(budget.tryReserve(B, 1, 0, 8));
+        assertEquals(0, budget.snapshot(1, 8).waiters());
+        assertTrue(budget.tryReserve(C, 1, 8, 8));
+        assertEquals(8, budget.snapshot(1, 8).reservedTokens());
+    }
+
+    @Test
+    void impossibleHeadIsRemovedWhenBudgetCapShrinks() {
+        var budget = new SwarmPathQueryBudget();
+        assertTrue(budget.tryReserve(A, 10, 6, 8));
+        assertFalse(budget.tryReserve(B, 10, 6, 8));
+        assertEquals(1, budget.snapshot(11, 8).waiters());
+
+        // B's six-token episode can no longer fit under the new four-token cap.
+        assertEquals(0, budget.snapshot(11, 4).waiters());
+        assertTrue(budget.tryReserve(C, 11, 4, 4));
+        assertEquals(4, budget.snapshot(11, 4).reservedTokens());
+    }
+
+    @Test
+    void tokenReservationComparisonCannotOverflowForLargeBudgets() {
+        var budget = new SwarmPathQueryBudget();
+        assertTrue(budget.tryReserve(A, 0, 1, Integer.MAX_VALUE));
+        assertFalse(budget.tryReserve(B, 0, Integer.MAX_VALUE, Integer.MAX_VALUE));
+        // C cannot steal B's full-budget FIFO reservation through int overflow.
+        assertFalse(budget.tryReserve(C, 0, 1, Integer.MAX_VALUE));
+        assertEquals(2, budget.snapshot(0, Integer.MAX_VALUE).waiters());
+        assertTrue(budget.tryReserve(B, 1, Integer.MAX_VALUE, Integer.MAX_VALUE));
+    }
+
+    @Test
+    void waiterQueueHasAHardMemoryBound() {
+        var budget = new SwarmPathQueryBudget();
+        assertTrue(budget.tryReserve(A, 0, 8, 8));
+        for (int i = 1; i <= SwarmPathQueryBudget.MAX_WAITERS + 128; i++) {
+            UUID requester = new UUID(1L, i);
+            assertFalse(budget.tryReserve(requester, 0, 4, 8));
+        }
+        assertEquals(SwarmPathQueryBudget.MAX_WAITERS,
+                budget.snapshot(0, 8).waiters());
+    }
+
+    @Test
     void invalidRequestsAreRejectedRatherThanCorruptingState() {
         var budget = new SwarmPathQueryBudget();
         assertThrows(IllegalArgumentException.class,
                 () -> budget.tryReserve(null, 0, 4, 8));
         assertThrows(IllegalArgumentException.class,
+                () -> budget.tryReserve(A, -1, 4, 8));
+        assertThrows(IllegalArgumentException.class,
                 () -> budget.tryReserve(A, 0, -1, 8));
         assertThrows(IllegalArgumentException.class,
                 () -> budget.tryReserve(A, 0, 4, -1));
+        assertThrows(IllegalArgumentException.class,
+                () -> budget.snapshot(-1, 8));
     }
 }

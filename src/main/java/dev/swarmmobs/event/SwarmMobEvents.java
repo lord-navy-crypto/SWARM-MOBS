@@ -9,10 +9,13 @@ import dev.swarmmobs.agent.SwarmLocalComposition;
 import dev.swarmmobs.agent.SwarmRole;
 import dev.swarmmobs.agent.SwarmSpecialization;
 import dev.swarmmobs.agent.SwarmTaskType;
+import dev.swarmmobs.agent.SwarmZombieVariant;
 import dev.swarmmobs.algorithm.CapabilitySlotAllocator;
 import dev.swarmmobs.algorithm.SwarmLocalRoleCoveragePolicy;
 import dev.swarmmobs.algorithm.SwarmCombatPlanner;
 import dev.swarmmobs.algorithm.SwarmAdaptiveTacticsPolicy;
+import dev.swarmmobs.algorithm.SwarmTacticalHysteresisPolicy;
+import dev.swarmmobs.algorithm.SwarmBattlePhasePolicy;
 import dev.swarmmobs.algorithm.SwarmPackDecongestionPolicy;
 import dev.swarmmobs.algorithm.SwarmCrowdWaypointWorldPolicy;
 import dev.swarmmobs.algorithm.SwarmCombatBusyPolicy;
@@ -53,11 +56,12 @@ import dev.swarmmobs.algorithm.TargetPredictionPolicy;
 import dev.swarmmobs.algorithm.TargetRelayPolicy;
 import dev.swarmmobs.ai.SwarmAiActiveState;
 import dev.swarmmobs.ai.SwarmAiControlPolicy;
-import dev.swarmmobs.ai.SwarmAiRoleBiasPolicy;
-import dev.swarmmobs.ai.SwarmAiTaskDemandPolicy;
+import dev.swarmmobs.ai.SwarmCognitiveBehavior;
+import dev.swarmmobs.ai.SwarmCognitiveDirector;
 import dev.swarmmobs.config.SwarmConfig;
 import dev.swarmmobs.data.SwarmAttachments;
 import dev.swarmmobs.debug.SwarmDebugParticles;
+import dev.swarmmobs.debug.ServerTickSampler;
 import dev.swarmmobs.goal.SwarmColonyRallyGoal;
 import dev.swarmmobs.goal.SwarmApproachGoal;
 import dev.swarmmobs.goal.SwarmIdleNestGoal;
@@ -152,6 +156,15 @@ public final class SwarmMobEvents {
             return;
         }
 
+        long sampleStart = ServerTickSampler.beginSwarmEntityTick(level.getServer());
+        try {
+            tickSupportedMob(level, mob);
+        } finally {
+            ServerTickSampler.endSwarmEntityTick(level.getServer(), sampleStart);
+        }
+    }
+
+    private static void tickSupportedMob(ServerLevel level, PathfinderMob mob) {
         long gameTick = level.getGameTime();
         // Census is cheap and independent of combat planning cadence.
         // NoAI entities can still be real resident mobs in test worlds.
@@ -228,6 +241,11 @@ public final class SwarmMobEvents {
                 movementNeighbors,
                 peer -> peer.getData(SwarmAttachments.AGENT_STATE.get()).targetId()
         );
+        // One immutable same-target position snapshot is reused by all
+        // geometry policies below; do not rebuild the same Vec2 list per policy.
+        List<Vec2> tacticalPeerPositions = tacticalNeighbors.stream()
+                .map(peer -> new Vec2(peer.getX(), peer.getZ()))
+                .toList();
         // Reuse the already acquired same-target neighbors. This is the
         // actual CURRENT Skeleton -> player game shot corridor, separate
         // from the two proposed support positions checked below.
@@ -279,6 +297,7 @@ public final class SwarmMobEvents {
         Vec2 selfVelocity = new Vec2(selfVelocity3.x, selfVelocity3.z);
 
         SwarmAgentProfile profile = SwarmAgentProfiles.profile(mob);
+        SwarmZombieVariant zombieVariant = SwarmAgentProfiles.zombieVariant(mob);
 
         List<CapabilitySlotAllocator.Member> capabilityMembers = tacticalNeighbors.stream()
                 .map(peer -> new CapabilitySlotAllocator.Member(
@@ -318,7 +337,7 @@ public final class SwarmMobEvents {
                         SwarmConfig.EXTERNAL_AI_ENABLED.get(),
                         SwarmConfig.EXTERNAL_AI_ACTIVE_ENABLED.get()
                 )
-                        ? SwarmAiActiveState.snapshot(gameTick)
+                        ? SwarmAiActiveState.snapshot(level.dimension().location().toString(), gameTick)
                         : null;
 
         SwarmRole candidateRole = SwarmAgentProfiles.tacticalRole(
@@ -327,13 +346,15 @@ public final class SwarmMobEvents {
                 composition
         );
 
-        if (activeStrategy != null && activeStrategy.active()) {
-            candidateRole = SwarmAiRoleBiasPolicy.apply(
-                    activeStrategy.decision().mode(),
+        if (activeStrategy != null) {
+            candidateRole = SwarmCognitiveDirector.adjustRole(
+                    activeStrategy.plan(),
                     profile.archetype(),
                     candidateRole,
                     assignedSlot,
-                    composition
+                    composition,
+                    gameTick,
+                    tacticalNeighbors.size() + 1
             );
         }
 
@@ -351,18 +372,31 @@ public final class SwarmMobEvents {
                         state.engagementMode(), tacticalNeighbors.size());
         if (!optimizeSupport) state.clearSupportPositionSide();
 
+        int cognitiveGroupSize = tacticalNeighbors.size() + 1;
         double aiFormationMultiplier = activeStrategy == null
                 ? 1.0
-                : activeStrategy.formationRadiusMultiplier();
+                : SwarmCognitiveDirector.multiplier(
+                        activeStrategy.plan(), SwarmCognitiveBehavior.FORMATION_CONTROL,
+                        activeStrategy.plan().decision().formationRadiusMultiplier(),
+                        gameTick, cognitiveGroupSize);
         double aiSeparationMultiplier = activeStrategy == null
                 ? 1.0
-                : activeStrategy.separationMultiplier();
+                : SwarmCognitiveDirector.multiplier(
+                        activeStrategy.plan(), SwarmCognitiveBehavior.FORMATION_CONTROL,
+                        activeStrategy.plan().decision().separationMultiplier(),
+                        gameTick, cognitiveGroupSize);
         double aiCohesionMultiplier = activeStrategy == null
                 ? 1.0
-                : activeStrategy.cohesionMultiplier();
+                : SwarmCognitiveDirector.multiplier(
+                        activeStrategy.plan(), SwarmCognitiveBehavior.FORMATION_CONTROL,
+                        activeStrategy.plan().decision().cohesionMultiplier(),
+                        gameTick, cognitiveGroupSize);
         double aiSearchRadiusMultiplier = activeStrategy == null
                 ? 1.0
-                : activeStrategy.searchRadiusMultiplier();
+                : SwarmCognitiveDirector.multiplier(
+                        activeStrategy.plan(), SwarmCognitiveBehavior.SEARCH_COVERAGE,
+                        activeStrategy.plan().decision().searchRadiusMultiplier(),
+                        gameTick, cognitiveGroupSize);
 
         boolean searchMode = !selection.direct()
                 && confidence < SwarmConfig.SEARCH_CONFIDENCE_THRESHOLD.get();
@@ -378,6 +412,15 @@ public final class SwarmMobEvents {
                 SwarmTacticalDoctrinePolicy.choose(
                         composition, tacticalNeighbors.size() + 1, searchMode,
                         confidence, SwarmConfig.DIVISION_OF_LABOR_ENABLED.get());
+
+        SwarmBattlePhasePolicy.Phase candidateBattlePhase = SwarmBattlePhasePolicy.candidate(
+                state.engagementMode(), tacticalDoctrine, searchMode);
+        var battlePhaseResult = SwarmBattlePhasePolicy.update(
+                state.battlePhaseState(), candidateBattlePhase, gameTick,
+                SwarmConfig.TACTICAL_PATTERN_HYSTERESIS_TICKS.get());
+        state.setBattlePhaseState(battlePhaseResult.state());
+        SwarmBattlePhasePolicy.Phase battlePhase = battlePhaseResult.phase() == null
+                ? candidateBattlePhase : battlePhaseResult.phase();
 
         if (SwarmConfig.DIVISION_OF_LABOR_ENABLED.get()) {
             if (!zombieColonyEngineeringEnabled
@@ -436,11 +479,13 @@ public final class SwarmMobEvents {
                     state.currentTask(),
                     task -> {
                         double demand = SwarmTaskDemandPolicy.demand(task, demandSignals);
-                        if (activeStrategy != null && activeStrategy.active()) {
-                            demand = SwarmAiTaskDemandPolicy.apply(
+                        if (activeStrategy != null) {
+                            demand = SwarmCognitiveDirector.adjustTaskDemand(
+                                    activeStrategy.plan(),
                                     demand,
-                                    activeStrategy.decision().mode(),
-                                    task
+                                    task,
+                                    gameTick,
+                                    localGroupSize
                             );
                         }
                         return SwarmTaskSaturationPolicy.adjustedDemand(
@@ -454,7 +499,8 @@ public final class SwarmMobEvents {
                     },
                     state::taskExperience,
                     0.0,
-                    combatBusy
+                    combatBusy,
+                    zombieVariant
             );
 
             SwarmSpecialization specializationCandidate =
@@ -468,7 +514,8 @@ public final class SwarmMobEvents {
                     assignment.task(),
                     specializationCandidate,
                     gameTick,
-                    SwarmConfig.SPECIALIZATION_MIN_HOLD_TICKS.get()
+                    SwarmConfig.SPECIALIZATION_MIN_HOLD_TICKS.get(),
+                    SwarmConfig.SPECIALIZATION_CANDIDATE_HYSTERESIS_TICKS.get()
             );
 
             state.updateTaskExperience(
@@ -489,35 +536,82 @@ public final class SwarmMobEvents {
         // Keep existing engineering/material workers and one assault front
         // anchor; deterministically offer spare same-target Zombies the
         // missing flank assignment without a centralized squad commander.
-        var coverage = SwarmLocalRoleCoveragePolicy.choose(
-                mob.getUUID(), profile.archetype(), state.currentTask(),
-                candidateRole,
+        List<SwarmLocalRoleCoveragePolicy.Member> tacticalMembers =
                 tacticalNeighbors.stream().map(peer -> {
                     SwarmAgentState peerState = peer.getData(
                             SwarmAttachments.AGENT_STATE.get());
                     return new SwarmLocalRoleCoveragePolicy.Member(
                             peer.getUUID(), SwarmAgentProfiles.profile(peer).archetype(),
-                            peerState.role(), peerState.currentTask());
-                }).toList(),
-                SwarmConfig.DIVISION_OF_LABOR_ENABLED.get()
-                        && !searchMode && squadCombat && confidence >= 0.65);
+                            peerState.role(), peerState.currentTask(),
+                            peerState.hasRecentNavigationPathFailure(
+                                    peerState.role(), gameTick, 80L));
+                }).toList();
+        boolean coordinatingFlanks = SwarmConfig.DIVISION_OF_LABOR_ENABLED.get()
+                && !searchMode && squadCombat && confidence >= 0.65;
+        var coverage = SwarmLocalRoleCoveragePolicy.chooseStable(
+                mob.getUUID(), profile.archetype(), state.currentTask(),
+                candidateRole, state.role(), state.roleInitialized(),
+                tacticalMembers, coordinatingFlanks);
         // Spiders should cover both observed game flanks before Zombies
         // spend effort replacing a missing side. UUID order makes this
         // reproducible despite neighbor iteration order. No global squad.
         SwarmRole proposedRole = coverage.role();
-        if (mob instanceof Spider && !searchMode
-                && squadCombat && confidence >= 0.65) {
-            proposedRole = SwarmSpiderFlankBalancePolicy.choose(
-                    mob.getUUID(), proposedRole,
-                    tacticalNeighbors.stream()
-                            .filter(peer -> peer instanceof Spider)
-                            .map(peer -> peer.getUUID())
-                            .toList(),
-                    SwarmConfig.DIVISION_OF_LABOR_ENABLED.get());
+        boolean spiderFlankFailure = mob instanceof Spider
+                && (state.role() == SwarmRole.FLANK_LEFT || state.role() == SwarmRole.FLANK_RIGHT)
+                && state.hasRecentNavigationPathFailure(state.role(), gameTick, 80L);
+        boolean spiderRecoveryReassignment = false;
+        if (mob instanceof Spider && coordinatingFlanks) {
+            SwarmRole heldRecoveryRole = state.activeSpiderRecoveryRole(gameTick);
+            if (spiderFlankFailure) {
+                List<SwarmSpiderFlankBalancePolicy.Member> spiderMembers = tacticalNeighbors.stream()
+                        .filter(Spider.class::isInstance)
+                        .map(peer -> {
+                            SwarmAgentState peerState = peer.getData(
+                                    SwarmAttachments.AGENT_STATE.get());
+                            return new SwarmSpiderFlankBalancePolicy.Member(
+                                    peer.getUUID(), peerState.role(),
+                                    peerState.hasRecentNavigationPathFailure(
+                                            peerState.role(), gameTick, 80L));
+                        }).toList();
+                proposedRole = SwarmSpiderFlankBalancePolicy.recoverFailedFlank(
+                        mob.getUUID(), state.role(), spiderMembers, true,
+                        state.spiderFlankRecoveryAttempted(),
+                        SwarmConfig.DIVISION_OF_LABOR_ENABLED.get());
+                spiderRecoveryReassignment = proposedRole != state.role();
+            } else if (heldRecoveryRole != null) {
+                proposedRole = heldRecoveryRole;
+            } else {
+                proposedRole = SwarmSpiderFlankBalancePolicy.chooseStable(
+                        mob.getUUID(), state.role(), proposedRole,
+                        tacticalNeighbors.stream()
+                                .filter(Spider.class::isInstance)
+                                .map(peer -> peer.getUUID())
+                                .toList(),
+                        SwarmConfig.DIVISION_OF_LABOR_ENABLED.get(),
+                        state.roleInitialized());
+            }
         }
-        boolean urgentVacancy = coverage.fillingMissingFlank()
-                || coverage.frontAnchor()
-                || (mob instanceof Spider && proposedRole != state.role());
+        boolean assaultFlankFailure = mob instanceof Zombie
+                && (state.role() == SwarmRole.FLANK_LEFT
+                    || state.role() == SwarmRole.FLANK_RIGHT)
+                && state.hasRecentNavigationPathFailure(state.role(), gameTick, 80L);
+        boolean assaultRecoveryReassignment = false;
+        if (mob instanceof Zombie && coordinatingFlanks) {
+            SwarmRole heldAssaultRole = state.activeAssaultRecoveryRole(gameTick);
+            if (assaultFlankFailure) {
+                proposedRole = SwarmLocalRoleCoveragePolicy.recoverFailedAssaultFlank(
+                        mob.getUUID(), state.currentTask(), state.role(),
+                        tacticalMembers, true, state.assaultFlankRecoveryAttempted(),
+                        coordinatingFlanks);
+                assaultRecoveryReassignment = proposedRole != state.role();
+            } else if (heldAssaultRole != null) {
+                proposedRole = heldAssaultRole;
+            }
+        }
+        // Ordinary roster-based assignment is not an emergency. Only an
+        // actual rejected-route recovery may use the shorter role hold.
+        boolean urgentVacancy = spiderRecoveryReassignment
+                || assaultRecoveryReassignment;
         SwarmRole tacticalRole = state.stabilizeRole(
                 proposedRole,
                 gameTick,
@@ -525,6 +619,12 @@ public final class SwarmMobEvents {
                         ? Math.min(8, SwarmConfig.ROLE_HYSTERESIS_TICKS.get())
                         : SwarmConfig.ROLE_HYSTERESIS_TICKS.get()
         );
+        if (spiderRecoveryReassignment && tacticalRole == proposedRole) {
+            state.holdSpiderRecoveryRole(tacticalRole, gameTick);
+        }
+        if (assaultRecoveryReassignment && tacticalRole == proposedRole) {
+            state.holdAssaultRecoveryRole(tacticalRole, gameTick);
+        }
         state.updateVacantFlankCoverage(
                 coverage.fillingMissingFlank() && tacticalRole == coverage.role());
 
@@ -553,6 +653,7 @@ public final class SwarmMobEvents {
             state.updateZombieBowLaneYieldPlan(false);
             state.updateRangedSpacing(false);
             state.setTacticalPattern("SEARCH");
+            state.setTacticalHysteresisState(SwarmTacticalHysteresisPolicy.State.empty());
             state.beginSearchEpisode(gameTick, observation.targetId());
             state.clearPredictionTelemetry();
 
@@ -571,12 +672,15 @@ public final class SwarmMobEvents {
                     neighborPositions,
                     neighborVelocities,
                     sameCapabilityCount,
-                    SwarmConfig.SEARCH_MIN_RADIUS.get() * aiSearchRadiusMultiplier,
-                    SwarmConfig.SEARCH_MAX_RADIUS.get() * aiSearchRadiusMultiplier,
+                    SwarmConfig.SEARCH_MIN_RADIUS.get()
+                            * aiSearchRadiusMultiplier * zombieVariant.searchRadiusMultiplier(),
+                    SwarmConfig.SEARCH_MAX_RADIUS.get()
+                            * aiSearchRadiusMultiplier * zombieVariant.searchRadiusMultiplier(),
                     SwarmConfig.SEARCH_PHASE_TICKS.get(),
                     SwarmConfig.SEPARATION_RADIUS.get(),
                     SwarmConfig.SEPARATION_WEIGHT.get() * aiSeparationMultiplier,
-                    SwarmConfig.COHESION_WEIGHT.get() * aiCohesionMultiplier,
+                    SwarmConfig.COHESION_WEIGHT.get()
+                            * aiCohesionMultiplier * zombieVariant.cohesionMultiplier(),
                     SwarmConfig.ALIGNMENT_WEIGHT.get(),
                     SwarmConfig.MAX_STEERING_CORRECTION.get()
             );
@@ -680,8 +784,8 @@ public final class SwarmMobEvents {
                 effectiveFormationRadius *= SwarmSpecializationRolePolicy
                         .formationRadiusMultiplier(state.specialization());
             }
-            effectiveFormationRadius *= SwarmTacticalDoctrinePolicy
-                    .formationRadiusMultiplier(tacticalDoctrine, profile.archetype());
+            effectiveFormationRadius *= SwarmBattlePhasePolicy
+                    .formationRadiusMultiplier(battlePhase, profile.archetype());
             switch (profile.archetype()) {
                 case ASSAULT -> effectiveFormationRadius *=
                         zombieTactics.formationRadiusMultiplier();
@@ -698,11 +802,17 @@ public final class SwarmMobEvents {
             // hidden live player location or invented turn-based "round".
             var tacticalFrame = SwarmAdaptiveTacticsPolicy.choose(
                     observation, gameTick, confidence,
-                    tacticalNeighbors.stream()
-                            .map(peer -> new Vec2(peer.getX(),peer.getZ()))
-                            .toList(),
+                    tacticalPeerPositions,
                     SwarmConfig.DIVISION_OF_LABOR_ENABLED.get()
             );
+            // Loss of reliable observation is a hard reset, not a delayed
+            // transition retaining an obsolete non-standard geometry.
+            int frameHold = tacticalFrame.pattern() == SwarmAdaptiveTacticsPolicy.Pattern.STANDARD
+                    ? 0 : SwarmConfig.TACTICAL_PATTERN_HYSTERESIS_TICKS.get();
+            var stabilizedFrame = SwarmTacticalHysteresisPolicy.update(
+                    state.tacticalHysteresisState(), tacticalFrame, gameTick, frameHold);
+            state.setTacticalHysteresisState(stabilizedFrame.state());
+            tacticalFrame = stabilizedFrame.frame() == null ? tacticalFrame : stabilizedFrame.frame();
             String speciesTactic = switch (profile.archetype()) {
                 case ASSAULT -> zombieTactics.mode().name();
                 case RANGED_SUPPORT -> skeletonTactics.mode().name();
@@ -710,7 +820,8 @@ public final class SwarmMobEvents {
                 case BREACHER -> creeperTactics.mode().name();
             };
             state.setTacticalPattern(tacticalFrame.pattern().name() + "_"
-                    + combinedOperation.operation().name() + "_" + speciesTactic);
+                    + combinedOperation.operation().name() + "_" + speciesTactic
+                    + "_PHASE_" + battlePhase.name());
 
             SwarmCombatPlanner.Plan plan = SwarmCombatPlanner.planForRoleWithMotion(
                     tacticalRole,
@@ -725,7 +836,8 @@ public final class SwarmMobEvents {
                     effectiveFormationRadius,
                     SwarmConfig.SEPARATION_RADIUS.get(),
                     SwarmConfig.SEPARATION_WEIGHT.get() * aiSeparationMultiplier,
-                    SwarmConfig.COHESION_WEIGHT.get() * aiCohesionMultiplier,
+                    SwarmConfig.COHESION_WEIGHT.get()
+                            * aiCohesionMultiplier * zombieVariant.cohesionMultiplier(),
                     SwarmConfig.ALIGNMENT_WEIGHT.get(),
                     SwarmConfig.MAX_STEERING_CORRECTION.get()
             );
@@ -748,9 +860,7 @@ public final class SwarmMobEvents {
                 Vec2 selfPoint = new Vec2(mob.getX(), mob.getZ());
                 Vec2 targetPoint = new Vec2(selection.player().getX(),
                         selection.player().getZ());
-                List<Vec2> alliedPositionsForEntry = tacticalNeighbors.stream()
-                        .map(peer -> new Vec2(peer.getX(), peer.getZ()))
-                        .toList();
+                List<Vec2> alliedPositionsForEntry = tacticalPeerPositions;
                 Vec2 staging = SwarmCreeperTacticsPolicy.stagingWaypoint(
                         selfPoint, targetPoint, tacticalFrame.forward(),
                         alliedPositionsForEntry, assignedSlot);
@@ -772,12 +882,11 @@ public final class SwarmMobEvents {
             // Crowded assault agents choose a less occupied local game lane
             // instead of all trying to occupy the same waypoint. No extra
             // scans: reuse the same-target peer positions already collected.
-            var crowdChoice = SwarmPackDecongestionPolicy.choose(
-                    new Vec2(mob.getX(), mob.getZ()),
-                    plannedDestination, tacticalFrame.forward(),
-                    tacticalNeighbors.stream()
-                            .map(peer -> new Vec2(peer.getX(), peer.getZ()))
-                            .toList(),
+            Vec2 crowdSelf = new Vec2(mob.getX(), mob.getZ());
+            var crowdChoice = SwarmPackDecongestionPolicy.chooseForApproach(
+                    crowdSelf,
+                    plannedDestination,
+                    tacticalPeerPositions,
                     tacticalRole, profile.archetype(), assignedSlot,
                     state.crowdLaneSide(),
                     state.engagementMode() == SwarmEngagementPolicy.Mode.COMBAT
@@ -785,12 +894,14 @@ public final class SwarmMobEvents {
             if (crowdChoice.active()) {
                 // Cheap block-shape probes only in already-loaded chunks.
                 // Do not force chunks or spend an extra pathfinding query.
-                Vec2 right = SwarmPackDecongestionPolicy.waypoint(
-                        plannedDestination, tacticalFrame.forward(), 1);
-                Vec2 left = SwarmPackDecongestionPolicy.waypoint(
-                        plannedDestination, tacticalFrame.forward(), -1);
-                boolean rightUsable = SwarmCrowdWaypointWorldPolicy.locallyTraversable(level, mob.getY(), right);
-                boolean leftUsable = SwarmCrowdWaypointWorldPolicy.locallyTraversable(level, mob.getY(), left);
+                Vec2 right = SwarmPackDecongestionPolicy.waypointAlongApproach(
+                        plannedDestination, crowdSelf, 1);
+                Vec2 left = SwarmPackDecongestionPolicy.waypointAlongApproach(
+                        plannedDestination, crowdSelf, -1);
+                boolean rightUsable = SwarmCrowdWaypointWorldPolicy.locallyTraversableCorridor(
+                        level, mob.getY(), plannedDestination, right);
+                boolean leftUsable = SwarmCrowdWaypointWorldPolicy.locallyTraversableCorridor(
+                        level, mob.getY(), plannedDestination, left);
                 var feasible = SwarmPackDecongestionPolicy.chooseFeasible(
                         crowdChoice, rightUsable, leftUsable);
                 boolean priorLaneBlocked = (state.crowdLaneSide() > 0 && !rightUsable)
@@ -799,8 +910,8 @@ public final class SwarmMobEvents {
                         feasible.active() ? feasible.side() : 0,
                         gameTick, priorLaneBlocked);
                 if (feasible.active() && crowdSide != 0) {
-                    plannedDestination = SwarmPackDecongestionPolicy.waypoint(
-                            plannedDestination, tacticalFrame.forward(), crowdSide);
+                    plannedDestination = SwarmPackDecongestionPolicy.waypointAlongApproach(
+                            plannedDestination, crowdSelf, crowdSide);
                 } else {
                     state.recordCrowdLaneRejected();
                 }
@@ -838,13 +949,13 @@ public final class SwarmMobEvents {
                             selfPoint, plannedDestination, shooterPoint,
                             playerPoint, true, confidence);
                     if (!yieldOptions.applicable()) continue;
-                    boolean leftFeasible = SwarmCrowdWaypointWorldPolicy.locallyTraversable(
-                            level, mob.getY(), yieldOptions.left())
+                    boolean leftFeasible = SwarmCrowdWaypointWorldPolicy.locallyTraversableCorridor(
+                            level, mob.getY(), plannedDestination, yieldOptions.left())
                             && shootingPeers.stream().allMatch(shooter ->
                                 SwarmFriendlyFireLanePolicy.isClear(shooter,
                                         playerPoint, List.of(yieldOptions.left())));
-                    boolean rightFeasible = SwarmCrowdWaypointWorldPolicy.locallyTraversable(
-                            level, mob.getY(), yieldOptions.right())
+                    boolean rightFeasible = SwarmCrowdWaypointWorldPolicy.locallyTraversableCorridor(
+                            level, mob.getY(), plannedDestination, yieldOptions.right())
                             && shootingPeers.stream().allMatch(shooter ->
                                 SwarmFriendlyFireLanePolicy.isClear(shooter,
                                         playerPoint, List.of(yieldOptions.right())));
@@ -960,8 +1071,8 @@ public final class SwarmMobEvents {
                 boolean possible = attemptAllowed && spacing.active()
                         && state.canUseRangedWaypoint(
                                 spacing.candidate().x(), spacing.candidate().z(), gameTick)
-                        && SwarmCrowdWaypointWorldPolicy.locallyTraversable(
-                                level, mob.getY(), spacing.candidate())
+                        && SwarmCrowdWaypointWorldPolicy.locallyTraversableCorridor(
+                                level, mob.getY(), shooterPoint, spacing.candidate())
                         && SwarmFriendlyFireLanePolicy.isClear(
                                 spacing.candidate(), sightedPoint, frontPlayers)
                         && hasClearSupportShot(level, mob,
@@ -985,8 +1096,8 @@ public final class SwarmMobEvents {
                     boolean leftPossible = pair.valid()
                             && state.canUseRangedWaypoint(
                                     pair.left().x(), pair.left().z(), gameTick)
-                            && SwarmCrowdWaypointWorldPolicy.locallyTraversable(
-                                    level, mob.getY(), pair.left())
+                            && SwarmCrowdWaypointWorldPolicy.locallyTraversableCorridor(
+                            level, mob.getY(), shooterPoint, pair.left())
                             && SwarmFriendlyFireLanePolicy.isClear(
                                     pair.left(), sightedPoint, frontPlayers)
                             && hasClearSupportShot(level,mob,
@@ -994,8 +1105,8 @@ public final class SwarmMobEvents {
                     boolean rightPossible = pair.valid()
                             && state.canUseRangedWaypoint(
                                     pair.right().x(), pair.right().z(), gameTick)
-                            && SwarmCrowdWaypointWorldPolicy.locallyTraversable(
-                                    level, mob.getY(), pair.right())
+                            && SwarmCrowdWaypointWorldPolicy.locallyTraversableCorridor(
+                            level, mob.getY(), shooterPoint, pair.right())
                             && SwarmFriendlyFireLanePolicy.isClear(
                                     pair.right(), sightedPoint, frontPlayers)
                             && hasClearSupportShot(level,mob,
@@ -1057,27 +1168,26 @@ public final class SwarmMobEvents {
                     && state.currentTask() != SwarmTaskType.ENGINEERING
                     && state.currentTask() != SwarmTaskType.MATERIAL
                     && Math.abs(mob.getY() - selection.player().getY()) <= 2.5) {
-                var trafficType = profile.archetype();
+                // Cross-species occupancy is important: a Zombie route must
+                // account for nearby Spiders and Creepers too, not only Zombies.
+                // The list is already restricted to this observed target squad;
+                // Skeleton firing-lane safety is checked independently below.
                 List<Vec2> nearbyTraffic = tacticalNeighbors.stream()
                         .filter(peer -> Math.abs(peer.getY() - mob.getY()) <= 2.0)
-                        .filter(peer -> trafficType
-                                == dev.swarmmobs.agent.SwarmAgentArchetype.BREACHER
-                                || SwarmAgentProfiles.profile(peer).archetype()
-                                        == trafficType)
                         .map(peer -> new Vec2(peer.getX(), peer.getZ()))
                         .toList();
                 var possibilities = SwarmFourSpeciesRoutePolicy.propose(
-                        trafficType, new Vec2(mob.getX(), mob.getZ()),
+                        profile.archetype(), new Vec2(mob.getX(), mob.getZ()),
                         plannedDestination,
                         new Vec2(selection.player().getX(),
                                 selection.player().getZ()),
                         tacticalFrame.forward(), nearbyTraffic,
                         confidence, true, true);
                 if (possibilities.eligible()) {
-                    boolean leftSafe = SwarmCrowdWaypointWorldPolicy.locallyTraversable(
-                            level, mob.getY(), possibilities.left());
-                    boolean rightSafe = SwarmCrowdWaypointWorldPolicy.locallyTraversable(
-                            level, mob.getY(), possibilities.right());
+                    boolean leftSafe = SwarmCrowdWaypointWorldPolicy.locallyTraversableCorridor(
+                                level, mob.getY(), plannedDestination, possibilities.left());
+                    boolean rightSafe = SwarmCrowdWaypointWorldPolicy.locallyTraversableCorridor(
+                                level, mob.getY(), plannedDestination, possibilities.right());
                     if (mob instanceof Skeleton) {
                         List<Vec2> nearFront = tacticalNeighbors.stream()
                                 .filter(peer -> peer instanceof Zombie
@@ -1100,7 +1210,7 @@ public final class SwarmMobEvents {
                     }
                     var choice = SwarmFourSpeciesRoutePolicy.choose(
                             possibilities, leftSafe, rightSafe,
-                            state.routeSpacingSide(), assignedSlot);
+                            state.routeSpacingSide(), assignedSlot, tacticalRole);
                     if (choice.changed()) {
                         plannedDestination = choice.destination();
                         speciesRouteSpacing = true;
@@ -1171,7 +1281,8 @@ public final class SwarmMobEvents {
     ) {
         boolean communicationEnabled = SwarmConfig.COMMUNICATION_ENABLED.get();
         double movementRadius = SwarmConfig.NEIGHBOR_RADIUS.get();
-        double communicationRadius = SwarmConfig.COMMUNICATION_RADIUS.get();
+        double communicationRadius = SwarmConfig.COMMUNICATION_RADIUS.get()
+                * SwarmAgentProfiles.zombieVariant(self).communicationRadiusMultiplier();
         double radius = communicationEnabled
                 ? Math.max(movementRadius, communicationRadius)
                 : movementRadius;
@@ -1217,6 +1328,7 @@ public final class SwarmMobEvents {
             if (!SwarmCommunicationPolicy.withinRange(
                     receiver.distanceToSqr(sender),
                     SwarmConfig.COMMUNICATION_RADIUS.get()
+                            * SwarmAgentProfiles.zombieVariant(receiver).communicationRadiusMultiplier()
             )) {
                 continue;
             }
@@ -1319,12 +1431,13 @@ public final class SwarmMobEvents {
         // bridge, a Zombie facing a pre-existing base wall can have a valid
         // vanilla attack target while engineering remains permanently blind
         // because swarm targetId never becomes initialized.
+        double targetRadius = SwarmConfig.TARGET_RADIUS.get()
+                * SwarmAgentProfiles.zombieVariant(self).targetRadiusMultiplier();
         if (state.targetObservation() == null
                 && self.getTarget() instanceof Player vanillaTarget
                 && validTarget(vanillaTarget)
                 && !self.hasLineOfSight(vanillaTarget)
-                && self.distanceToSqr(vanillaTarget)
-                        <= SwarmConfig.TARGET_RADIUS.get() * SwarmConfig.TARGET_RADIUS.get()) {
+                && self.distanceToSqr(vanillaTarget) <= targetRadius * targetRadius) {
             Vec3 look = vanillaTarget.getLookAngle();
             Vec3 velocity = vanillaTarget.getDeltaMovement();
             TargetObservation observation = new TargetObservation(
@@ -1364,7 +1477,8 @@ public final class SwarmMobEvents {
             PathfinderMob self,
             UUID incumbentId
     ) {
-        double radius = SwarmConfig.TARGET_RADIUS.get();
+        double radius = SwarmConfig.TARGET_RADIUS.get()
+                * SwarmAgentProfiles.zombieVariant(self).targetRadiusMultiplier();
         double radiusSqr = radius * radius;
         List<Player> players = level.getEntitiesOfClass(
                 Player.class,

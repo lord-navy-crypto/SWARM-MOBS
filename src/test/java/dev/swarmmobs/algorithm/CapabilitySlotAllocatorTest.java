@@ -62,6 +62,26 @@ class CapabilitySlotAllocatorTest {
     }
 
     @Test
+    void duplicateSameCapabilityIdsDoNotShiftTheStableSlot() {
+        int single = CapabilitySlotAllocator.allocate(
+                ASSAULT_B,
+                SwarmAgentArchetype.ASSAULT,
+                List.of(member(ASSAULT_A, SwarmAgentArchetype.ASSAULT)),
+                8
+        );
+        int duplicate = CapabilitySlotAllocator.allocate(
+                ASSAULT_B,
+                SwarmAgentArchetype.ASSAULT,
+                List.of(
+                        member(ASSAULT_A, SwarmAgentArchetype.ASSAULT),
+                        member(ASSAULT_A, SwarmAgentArchetype.ASSAULT)
+                ),
+                8
+        );
+        assertEquals(single, duplicate);
+    }
+
+    @Test
     void aSingleFlankerKeepsSlotZeroRegardlessOfOtherCapabilities() {
         int slot = CapabilitySlotAllocator.allocate(
                 FLANKER,

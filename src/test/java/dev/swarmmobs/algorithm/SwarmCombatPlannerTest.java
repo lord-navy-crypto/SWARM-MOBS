@@ -210,4 +210,34 @@ class SwarmCombatPlannerTest {
         }
         throw new AssertionError("Could not produce UUID for role " + role);
     }
+    @Test
+    void alignmentIgnoresInvalidAndStationaryVelocitySamples() {
+        Vec2 result = SwarmCombatPlanner.alignment(
+                new Vec2(0.0, 0.0),
+                List.of(new Vec2(0.0, 0.0),
+                        new Vec2(Double.NaN, 1.0),
+                        new Vec2(Double.POSITIVE_INFINITY, 0.0),
+                        new Vec2(2.0, 0.0)));
+        assertEquals(1.0, result.x(), 1.0e-9);
+        assertEquals(0.0, result.z(), 1.0e-9);
+    }
+
+    @Test
+    void alignmentDoesNotTreatStationaryPeersAsMotion() {
+        Vec2 result = SwarmCombatPlanner.alignment(
+                new Vec2(0.0, 0.0),
+                List.of(new Vec2(0.0, 0.0), new Vec2(0.0, 0.0)));
+        assertEquals(0.0, result.x(), 1.0e-9);
+        assertEquals(0.0, result.z(), 1.0e-9);
+    }
+
+    @Test
+    void alignmentSubtractsCurrentHeadingFromGroupHeading() {
+        Vec2 result = SwarmCombatPlanner.alignment(
+                new Vec2(1.0, 0.0),
+                List.of(new Vec2(0.0, 1.0), new Vec2(0.0, 2.0)));
+        assertEquals(-1.0, result.x(), 1.0e-9);
+        assertEquals(1.0, result.z(), 1.0e-9);
+    }
+
 }

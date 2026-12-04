@@ -8,14 +8,21 @@ measured speedups from the neighbor/congestion refactor; those must be measured.
 For each test, compare both Swarm enabled and disabled, using the same world,
 difficulty, entity distribution, render distance, simulation distance and seed.
 
-| Entities | Scenarios |
-| ---: | --- |
-| 10 | open field, dense walls, small base |
-| 50 | open field, dense walls, small base |
-| 100 | open field, dense walls, small base |
-| 200 | open field, dense walls, small base |
+| Entities | Scenarios | Test tier |
+| ---: | --- | --- |
+| 10 | open field, dense walls, small base | smoke |
+| 50 | open field, dense walls, small base | normal |
+| 100 | open field, dense walls, small base | normal |
+| 200 | open field, dense walls, small base | normal |
+| 300 | open field, dense walls, small base | heavy |
+| 500 | open field, dense walls, small base | stress |
+| 1,000 | open field, dense walls, small base | isolated stress |
 
-Capture 3 independent runs per row after warmup.
+Capture 3 independent runs per row after warmup. The 500- and 1,000-agent
+tiers should run in a dedicated test world with a fixed simulation distance;
+do not force-load additional chunks merely to reach the target count. Record
+the actual supported-agent count at the start and end of each run, because
+despawns and chunk unloading can invalidate a nominal spawn count.
 
 ## Measurements
 
@@ -190,3 +197,172 @@ spectator, creative-mode or absent incumbent loses this preference.
 This does not pin a target forever, override sensing dropout, or force mobs
 to act on exact positions from relayed observations. The policy is limited
 to the direct visible-player selection path.
+
+## Optional server-wide tick sampling
+
+Operator commands: `/swarmmobs performance start` resets and enables a new
+sample; `/swarmmobs performance status` reads it; `/swarmmobs performance stop`
+freezes the sample for inspection. The sampler is off by default, lives only on
+the logical server, and does not alter entity behavior.
+
+The first report is the elapsed wall-clock interval between
+NeoForge ServerTickEvent.Pre and Post, not the inter-tick sleep or isolated mod
+CPU time. Its listener ordering can omit work outside those event boundaries.
+The most recent 1,200 completed server-tick samples are retained (about 60
+seconds at 20 TPS).
+
+The report also measures the duration of this mod's
+`SwarmMobEvents.onEntityTick` handler for supported, alive server-side mobs.
+It reports the total number of sampled handler calls and the rolling mean,
+nearest-rank p95, and maximum across the most recent 1,200 entity-handler
+samples. This is a direct measurement of this one event listener's wall time,
+not total Swarm CPU, vanilla goal execution, other mod hooks, or server MSPT.
+When sampling is off, the per-entity path returns before `System.nanoTime()`
+and before the per-server session lookup. Starting or stopping mid-tick
+discards any partial server-tick sample; a handler sample interrupted by stop
+is discarded. Repeat comparable measurements with the same world and settings,
+after warmup.
+
+## Vanilla bee cooperative construction
+
+The opt-in bee hive extension still requires a full occupied parent hive,
+full honey, loaded free space and the existing mobGriefing permission. Each
+successful construction spends four of the five vanilla honey levels and
+retains one. A new hive does not clone occupants or inventory. Candidate sites
+may not occupy the parent's entrance and must have an air, fluid-free new
+entrance in the inherited facing direction. No chunks are force loaded.
+Flower and neighboring hive counts now share a single 9x3x9 scan, saturating
+at the existing score caps (8 and 4). This cuts the per-candidate block-read
+upper bound from 486 to 243 for these resource scans, excluding other checks;
+actual CPU savings require measurement. Four bee memory/policy test classes
+are included in focused CI. This does not implement a separate wax inventory
+or new crafting recipe; it improves the existing vanilla-honey construction.
+
+Bee flower sharing now counts at most one observation per sampled nectar-bearing
+phase, rather than treating repeated samples of a worker carrying the same nectar
+as independent evidence. A nectar-free sample reopens eligibility. The per-level
+UUID cache is bounded to 4,096 active observations; a cache eviction may permit a
+repeated observation, and short trips between 100-tick samples may be missed.
+This remains evidence of nectar collection, not proof of hive delivery. Vanilla
+pollination, honey delivery, movement and inventory remain authoritative.
+
+## Opt-in honeycomb production
+
+`beeHoneycombProductionEnabled = true` enables a small vanilla-item production
+recipe. A full-honey hive below occupant capacity may spend four honey levels
+for one physical honeycomb item, keeping one level. A full-occupancy hive
+reserves its honey for expansion if growth is enabled; it does not fall through
+to production if its construction site is blocked. Empty/partly occupied hives
+can produce only when an external living Bee with that loaded home reaches the
+existing 400-tick hive cycle. Growth and production share the same claim gate.
+The existing nearby-player, mobGriefing, fire and optional shelter gates remain.
+An obstructed entrance or nearby uncollected honeycomb defers production. Debit
+precedes item spawn; a rejected spawn attempts to restore the original state
+only if the hive still has the debited state. No new item or persistent virtual
+inventory is introduced. This is an experimental game recipe, not a simulation
+of real honeybee metabolism. Runtime verification is required before release.
+
+## Event-driven passive-animal herd alerts
+
+`herdAlertEnabled` (default false) installs a vanilla PanicGoal adapter for
+pigs, cows and sheep, but no longer makes every eligible animal repeatedly
+scan its neighborhood. A real positive-damage event or a burning animal
+publishes one local, same-species, line-of-sight alert. The source is
+coalesced for 20 ticks; each recipient receives a transient UUID-only signal
+with a 40-tick expiry. The PanicGoal performs an O(1) signal lookup and then
+uses vanilla panic navigation. Signals are bounded to 4,096 per dimension;
+expired signals are removed when checked, and oldest entries are evicted on
+overflow. No hostile target is assigned, no attack is added, and no blocks or
+chunks are modified/loaded. The original vanilla breeding and other goals
+remain installed. The system is limited to passive livestock, not villagers
+or illagers. Runtime GameTest verifies actual damage-event fanout to visible
+same-species peers and isolation from another species. The event fanout still
+performs one bounded local entity query per source incident; it is not a
+zero-cost or globally rate-limited operation.
+
+## Optional livestock self-defense game mechanic
+
+`herdDefenseEnabled` defaults to false and is independent of herd alerts. Adult
+vanilla pigs, cows and sheep can return a small immediate vanilla mob damage
+hit to a living non-animal entity that just directly damaged them and remains
+within two blocks. No attack target is assigned, no pursuit, navigation,
+projectile response, ally recruitment or attack on another Animal is added.
+Creative/spectator players, dead animals, NoAI entities and babies are excluded.
+A 40-tick cooldown per animal is stored transiently with weak keys, and the
+cooldown is reserved before emitting damage to guard against re-entrant events.
+The response uses ordinary vanilla damage handling and can be rejected by game
+rules or immunity. This is a configurable fictional Minecraft mechanic, not a
+model of real animal behavior. Unit tests cover the pure eligibility policy;
+actual health changes require a dedicated runtime GameTest.
+
+## Optional livestock and wild wolf social recovery
+
+`herdSocialRecoveryEnabled` (default false) records real positive damage
+on pigs, cows, sheep and wolves with weak entity keys. No attacker identity or
+position is retained. After a 60-tick quiet period, a recent event remains
+eligible for a short idle social visit until age 200 ticks. Same-species visible
+peers may approach using vanilla navigation and stop within three blocks; visits
+end within 40 ticks or earlier if either animal becomes unavailable. Active
+panic, fire, breeding, riding, combat and tame-wolf owner behavior take
+precedence. No group aggression or change to vanilla wolf retaliation is added.
+Queries are staggered and no more frequent than once per 40 ticks per eligible
+animal; they only inspect local loaded entities. At most one navigation request
+is made per visit. Memory is transient, not saved in world NBT. Unit tests cover
+age, cooldown and distance gates; a live movement GameTest is still needed.
+
+Social recovery now uses a per-level transient visit board: at most two
+concurrent optional social visits per receiving animal and 256 active visits
+per dimension. Reservations expire after 40 ticks and release on goal stop
+or failed navigation. UUID-only records retain no entities. Each visitor
+remembers up to eight recent peer incidents until the existing incident
+expiry, avoiding alternating between two already visited peers. These limits
+apply only to the optional calm recovery goal; ordinary wandering, breeding,
+vanilla panic and wolf behavior are not restricted. The board uses bounded
+maps, and cleanup is shared at most once per game tick. These are design
+bounds, not measured MSPT improvements. Dedicated movement tests remain open.
+
+## Event-driven social recovery index
+
+Social recovery now skips local entity queries entirely when the loaded
+server dimension has no recoverable incident for the visitor's species.
+The UUID-only index holds at most 4096 recent incidents per dimension;
+its species set is rebuilt only after a report, expiry/maturity deadline,
+or clock reset. The optional goal retains its staggered 40-tick sampling
+and visit admission limits. Expired incidents are removed on access; an
+unloaded animal can leave a short-lived hint, never a world or entity reference.
+`/swarmmobs performance herd` reports cumulative scan and skipped-sample counts
+for the command source dimension. These counts concern only social recovery,
+not the separate panic goal or whole server. The focused runtime test records
+a real sheep damage event and checks maturity and expiry; it does not validate
+actual group movement. No CPU or TPS improvement is claimed without benchmarks.
+
+## Fair per-dimension social query budget
+
+The optional social recovery goal now has a hard cap of eight local entity
+scans per dimension per game tick, shared across supported species. A scan is
+eligible only when the event index reports a same-species incident in its
+quiet recovery window. When the cap is exhausted, that animal defers its next
+attempt to the next game tick rather than waiting another full 40-tick sample
+period; this prevents a permanently denied deterministic sampling cohort.
+No-event skips, granted local scans and budget deferrals are separately
+reported by `/swarmmobs performance herd`. The cap controls only this mod's
+explicit local social-recovery queries; it does not throttle vanilla sensing,
+PanicGoal, PathNavigation, or other entity queries. It is a bounded work
+budget, not a measured MSPT improvement. Unit tests cover cap, tick rollover
+and backwards-clock reset.
+
+## FIFO fairness for the social-recovery query budget
+
+A per-tick cap alone can starve entities when the entity tick order is stable.
+The social-recovery budget now maintains a bounded FIFO waiter set (maximum
+4,096 UUIDs, 200-tick inactivity expiry). Once any waiter exists, newly
+arriving requesters join behind it; a granted requester is removed, and
+ineligible/no-event requesters cancel their reservation. This preserves the
+per-dimension cap of eight scans per tick while rotating opportunities across
+ticks. The waiter set stores UUIDs and last-seen ticks only, never entity
+references. The performance herd command also reports current queue length.
+This fairness mechanism is limited to optional social-recovery scans; it does
+not schedule vanilla AI or PathNavigation. Unit tests cover stable-order
+starvation, FIFO service, cancellation, expiry, clock reset and memory bounds.
+
+The `/swarmmobs performance herd` report includes the current number of unexpired herd-alert signals alongside the social-recovery query budget and FIFO waiters. The signal count is cleaned on report; it is not a CPU-time measurement.

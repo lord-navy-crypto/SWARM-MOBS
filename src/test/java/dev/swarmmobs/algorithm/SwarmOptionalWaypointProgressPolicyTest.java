@@ -53,6 +53,30 @@ class SwarmOptionalWaypointProgressPolicyTest {
                 true, 10, 5, Double.POSITIVE_INFINITY, 5));
     }
 
+    @Test void sameCommandRefreshDoesNotRestartProgressWindow() {
+        assertTrue(SwarmOptionalWaypointProgressPolicy.needsNewSample(
+                100, Long.MIN_VALUE, true, 0));
+        for (long tick = 101; tick <= 112; tick++) {
+            assertFalse(SwarmOptionalWaypointProgressPolicy.needsNewSample(
+                    tick, 100, true, 0.2));
+        }
+        assertEquals(STALLED, SwarmOptionalWaypointProgressPolicy.assess(
+                112, 100, 4, 4, 0.2, false));
+        assertTrue(SwarmOptionalWaypointProgressPolicy.needsNewSample(
+                112, 100, true, 0.6));
+        assertTrue(SwarmOptionalWaypointProgressPolicy.needsNewSample(
+                112, 100, false, 0));
+        assertTrue(SwarmOptionalWaypointProgressPolicy.needsNewSample(
+                99, 100, true, 0));
+    }
+
+    @Test void activeCommandJitterStillMatchesButDifferentWaypointDoesNot() {
+        assertTrue(SwarmOptionalWaypointProgressPolicy.matchesCommand(
+                true, 10.45, 5, 10, 5));
+        assertFalse(SwarmOptionalWaypointProgressPolicy.matchesCommand(
+                true, 10.6, 5, 10, 5));
+    }
+
     @Test void invalidOrRegressingTicksCannotInventProgress() {
         assertEquals(RESET, SwarmOptionalWaypointProgressPolicy.assess(
                 -1, 100, 8, 8, 0, false));

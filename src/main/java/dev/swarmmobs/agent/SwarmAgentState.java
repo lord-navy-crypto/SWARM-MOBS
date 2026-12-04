@@ -4,8 +4,11 @@ import dev.swarmmobs.algorithm.SwarmCommunicationPolicy.TargetMessage;
 import dev.swarmmobs.algorithm.TargetObservation;
 import dev.swarmmobs.algorithm.SwarmEngagementPolicy;
 import dev.swarmmobs.algorithm.SwarmSupportPositionPolicy;
+import dev.swarmmobs.algorithm.SwarmTacticalHysteresisPolicy;
+import dev.swarmmobs.algorithm.SwarmBattlePhasePolicy;
 import dev.swarmmobs.algorithm.SwarmGameHandoffTimeoutPolicy;
 import dev.swarmmobs.algorithm.SwarmFailedWaypointMemory;
+import dev.swarmmobs.algorithm.SwarmWaypointExecution;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.block.state.BlockState;
 
@@ -47,6 +50,10 @@ public final class SwarmAgentState {
     private SwarmRole role = SwarmRole.CHASER;
     // Runtime-only encounter geometry, used for inspection and acceptance.
     private String tacticalPattern = "STANDARD";
+    private SwarmTacticalHysteresisPolicy.State tacticalHysteresisState =
+            SwarmTacticalHysteresisPolicy.State.empty();
+    private SwarmBattlePhasePolicy.State battlePhaseState =
+            SwarmBattlePhasePolicy.State.empty();
     private boolean searchRallyActive;
     private long searchRallyEpisodes;
     // Updated by local same-target sightings, consulted by vanilla bow handoff.
@@ -105,6 +112,7 @@ public final class SwarmAgentState {
     private SwarmNavigationMode navigationMode = SwarmNavigationMode.PLAN;
     private boolean hasNavigationWaypoint;
     private double navigationWaypointX;
+    private double navigationWaypointY;
     private double navigationWaypointZ;
     private long obstacleDetourCount;
     private long recoveryCount;
@@ -113,6 +121,19 @@ public final class SwarmAgentState {
     // Number of active movement episodes invalidated by changed game context.
     private long navigationEpisodeResets;
     private long navigationCommandRejections;
+    private final SwarmWaypointExecution waypointExecution = new SwarmWaypointExecution();
+    // A role-specific recent failure streak feeds decentralized flank replacement.
+    private long navigationPathFailureTick = Long.MIN_VALUE;
+    private SwarmRole navigationPathFailureRole;
+    private int navigationPathFailureStreak;
+    // One bounded Spider flank recovery is allowed per uninterrupted movement episode.
+    private boolean spiderFlankRecoveryAttempted;
+    private SwarmRole spiderRecoveryRole;
+    private long spiderRecoveryUntilTick = Long.MIN_VALUE;
+    // One bounded recovery lease for a Zombie/Assault flank failure.
+    private boolean assaultFlankRecoveryAttempted;
+    private SwarmRole assaultRecoveryRole;
+    private long assaultRecoveryUntilTick = Long.MIN_VALUE;
     private long skeletonPathRejectFallbacks;
     private long zombiePathRejectFallbacks;
     private SwarmPlannerContext plannerContext = SwarmPlannerContext.NONE;
@@ -151,6 +172,9 @@ public final class SwarmAgentState {
     private SwarmSpecialization specialization = SwarmSpecialization.RESERVE;
     private long specializationSinceTick = Long.MIN_VALUE;
     private long specializationSwitchCount;
+    private SwarmTaskType pendingSpecializationTask;
+    private SwarmSpecialization pendingSpecialization;
+    private long pendingSpecializationSinceTick = Long.MIN_VALUE;
     private final EnumMap<SwarmTaskType, Double> taskExperience =
             new EnumMap<>(SwarmTaskType.class);
 
@@ -180,8 +204,12 @@ public final class SwarmAgentState {
             return false;
         }
         tacticalAssignmentTarget = selectedTarget;
+        waypointExecution.cancel();
+        clearRecentNavigationPathFailure();
         resetSupportPositionState();
         tacticalPattern = "STANDARD";
+        tacticalHysteresisState = SwarmTacticalHysteresisPolicy.State.empty();
+        battlePhaseState = SwarmBattlePhasePolicy.State.empty();
         searchRallyActive = false;
         coveringVacantFlank = false;
         bowLaneClear = true;
@@ -350,6 +378,23 @@ public final class SwarmAgentState {
 
     public void setTacticalPattern(String pattern) {
         tacticalPattern = pattern == null ? "STANDARD" : pattern;
+    }
+
+    public SwarmTacticalHysteresisPolicy.State tacticalHysteresisState() {
+        return tacticalHysteresisState;
+    }
+
+    public void setTacticalHysteresisState(SwarmTacticalHysteresisPolicy.State state) {
+        tacticalHysteresisState = state == null
+                ? SwarmTacticalHysteresisPolicy.State.empty() : state;
+    }
+
+    public SwarmBattlePhasePolicy.State battlePhaseState() {
+        return battlePhaseState;
+    }
+
+    public void setBattlePhaseState(SwarmBattlePhasePolicy.State state) {
+        battlePhaseState = state == null ? SwarmBattlePhasePolicy.State.empty() : state;
     }
 
     /** Snapshot from the last local combat plan; not a raycast every tick. */
@@ -714,6 +759,19 @@ public final class SwarmAgentState {
             long gameTick,
             int minHoldTicks
     ) {
+        // Preserve the legacy cooldown-only overload for direct callers and
+        // focused tests. Runtime planning uses the explicit candidate lease.
+        return stabilizeSpecialization(candidateTask, candidateSpecialization,
+                gameTick, minHoldTicks, 0);
+    }
+
+    public SwarmSpecialization stabilizeSpecialization(
+            SwarmTaskType candidateTask,
+            SwarmSpecialization candidateSpecialization,
+            long gameTick,
+            int minHoldTicks,
+            int candidateHysteresisTicks
+    ) {
         SwarmTaskType nextTask = candidateTask == null
                 ? SwarmTaskType.RESERVE
                 : candidateTask;
@@ -721,33 +779,56 @@ public final class SwarmAgentState {
                 ? SwarmSpecialization.RESERVE
                 : candidateSpecialization;
         int hold = Math.max(0, minHoldTicks);
+        int candidateHold = Math.max(0, candidateHysteresisTicks);
 
         if (specializationSinceTick == Long.MIN_VALUE) {
+            if (nextTask != currentTask) clearRecentNavigationPathFailure();
             currentTask = nextTask;
             specialization = nextSpecialization;
             specializationSinceTick = gameTick;
+            clearPendingSpecialization();
             return specialization;
         }
 
         if (nextTask == currentTask && nextSpecialization == specialization) {
+            clearPendingSpecialization();
             return specialization;
         }
 
-        if (gameTick - specializationSinceTick < hold) {
+        if (pendingSpecializationTask != nextTask
+                || pendingSpecialization != nextSpecialization
+                || gameTick < pendingSpecializationSinceTick) {
+            pendingSpecializationTask = nextTask;
+            pendingSpecialization = nextSpecialization;
+            pendingSpecializationSinceTick = gameTick;
+        }
+
+        if (gameTick - specializationSinceTick < hold
+                || gameTick - pendingSpecializationSinceTick < candidateHold) {
             return specialization;
         }
 
+        if (nextTask != currentTask) clearRecentNavigationPathFailure();
         currentTask = nextTask;
         specialization = nextSpecialization;
         specializationSinceTick = gameTick;
         specializationSwitchCount++;
+        clearPendingSpecialization();
         return specialization;
     }
 
+    private void clearPendingSpecialization() {
+        pendingSpecializationTask = null;
+        pendingSpecialization = null;
+        pendingSpecializationSinceTick = Long.MIN_VALUE;
+    }
+
     public void resetActiveSpecialization() {
+        if (currentTask != SwarmTaskType.RESERVE) clearRecentNavigationPathFailure();
         currentTask = SwarmTaskType.RESERVE;
         specialization = SwarmSpecialization.RESERVE;
         specializationSinceTick = Long.MIN_VALUE;
+        clearPendingSpecialization();
     }
 
     public void updateTaskExperience(
@@ -767,6 +848,10 @@ public final class SwarmAgentState {
 
     public SwarmRole role() {
         return role;
+    }
+
+    public boolean roleInitialized() {
+        return roleInitialized;
     }
 
     public SwarmRole pendingRole() {
@@ -841,6 +926,10 @@ public final class SwarmAgentState {
         return navigationWaypointX;
     }
 
+    public double navigationWaypointY() {
+        return navigationWaypointY;
+    }
+
     public double navigationWaypointZ() {
         return navigationWaypointZ;
     }
@@ -865,12 +954,112 @@ public final class SwarmAgentState {
         return navigationEpisodeResets;
     }
 
+    public SwarmWaypointExecution waypointExecution() {
+        return waypointExecution;
+    }
+
     public long navigationCommandRejections() {
         return navigationCommandRejections;
     }
 
     public void recordNavigationCommandRejection() {
         navigationCommandRejections++;
+    }
+
+    /**
+     * Keep only a short role-specific streak of actual rejected PLAN commands.
+     * A single transient rejection is not enough to change squad assignments.
+     */
+    public void recordNavigationPathFailure(long tick, SwarmRole failedRole) {
+        if (tick < 0 || failedRole == null) return;
+        if (navigationPathFailureTick != Long.MIN_VALUE
+                && tick <= navigationPathFailureTick) {
+            return;
+        }
+        if (navigationPathFailureRole == failedRole
+                && navigationPathFailureTick != Long.MIN_VALUE
+                && tick - navigationPathFailureTick <= 80L) {
+            navigationPathFailureStreak = Math.min(8, navigationPathFailureStreak + 1);
+        } else {
+            navigationPathFailureStreak = 1;
+        }
+        navigationPathFailureTick = tick;
+        navigationPathFailureRole = failedRole;
+    }
+
+    /** Any newly accepted Minecraft navigation command proves the current route can proceed. */
+    public void clearRecentNavigationPathFailure() {
+        clearNavigationFailureStreak();
+        spiderFlankRecoveryAttempted = false;
+        spiderRecoveryRole = null;
+        spiderRecoveryUntilTick = Long.MIN_VALUE;
+        assaultFlankRecoveryAttempted = false;
+        assaultRecoveryRole = null;
+        assaultRecoveryUntilTick = Long.MIN_VALUE;
+    }
+
+    /** An accepted command clears rejection evidence, but not an active role lease. */
+    public void clearNavigationFailureStreak() {
+        navigationPathFailureTick = Long.MIN_VALUE;
+        navigationPathFailureRole = null;
+        navigationPathFailureStreak = 0;
+    }
+
+    public boolean spiderFlankRecoveryAttempted() {
+        return spiderFlankRecoveryAttempted;
+    }
+
+    public void markSpiderFlankRecoveryAttempted() {
+        spiderFlankRecoveryAttempted = true;
+    }
+
+    public void holdSpiderRecoveryRole(SwarmRole role, long now) {
+        if (role == null || now < 0) return;
+        spiderFlankRecoveryAttempted = true;
+        spiderRecoveryRole = role;
+        spiderRecoveryUntilTick = now > Long.MAX_VALUE - 80 ? Long.MAX_VALUE : now + 80;
+    }
+
+    public SwarmRole activeSpiderRecoveryRole(long now) {
+        if (spiderRecoveryRole != null && now >= 0 && now < spiderRecoveryUntilTick) {
+            return spiderRecoveryRole;
+        }
+        spiderRecoveryRole = null;
+        spiderRecoveryUntilTick = Long.MIN_VALUE;
+        spiderFlankRecoveryAttempted = false;
+        return null;
+    }
+
+    public boolean assaultFlankRecoveryAttempted() {
+        return assaultFlankRecoveryAttempted;
+    }
+
+    public void holdAssaultRecoveryRole(SwarmRole role, long now) {
+        if (role == null || now < 0) return;
+        assaultFlankRecoveryAttempted = true;
+        assaultRecoveryRole = role;
+        assaultRecoveryUntilTick = now > Long.MAX_VALUE - 80
+                ? Long.MAX_VALUE : now + 80;
+    }
+
+    public SwarmRole activeAssaultRecoveryRole(long now) {
+        if (assaultRecoveryRole != null && now >= 0 && now < assaultRecoveryUntilTick) {
+            return assaultRecoveryRole;
+        }
+        assaultRecoveryRole = null;
+        assaultRecoveryUntilTick = Long.MIN_VALUE;
+        assaultFlankRecoveryAttempted = false;
+        return null;
+    }
+
+    public boolean hasRecentNavigationPathFailure(
+            SwarmRole role, long tick, long memoryTicks) {
+        return role != null && tick >= 0 && memoryTicks > 0
+                && navigationPathFailureRole == role
+                && navigationPathFailureStreak >= 2
+                && navigationPathFailureTick != Long.MIN_VALUE
+                && tick >= navigationPathFailureTick
+                && tick - navigationPathFailureTick < memoryTicks;
     }
 
     public long skeletonPathRejectFallbacks() {
@@ -1435,6 +1624,16 @@ public final class SwarmAgentState {
             double waypointZ,
             boolean countTransition
     ) {
+        updateNavigationTelemetry(mode, waypointX, Double.NaN, waypointZ, countTransition);
+    }
+
+    public void updateNavigationTelemetry(
+            SwarmNavigationMode mode,
+            double waypointX,
+            double waypointY,
+            double waypointZ,
+            boolean countTransition
+    ) {
         SwarmNavigationMode next = mode == null ? SwarmNavigationMode.PLAN : mode;
         if (countTransition && next != this.navigationMode) {
             if (next == SwarmNavigationMode.OBSTACLE_DETOUR) {
@@ -1446,6 +1645,7 @@ public final class SwarmAgentState {
 
         this.navigationMode = next;
         this.navigationWaypointX = waypointX;
+        this.navigationWaypointY = waypointY;
         this.navigationWaypointZ = waypointZ;
         this.hasNavigationWaypoint = Double.isFinite(waypointX) && Double.isFinite(waypointZ);
     }
@@ -1488,10 +1688,12 @@ public final class SwarmAgentState {
     }
 
     public void clearNavigationTelemetry() {
+        waypointExecution.cancel();
         clearPlannerTelemetry();
         this.navigationMode = SwarmNavigationMode.PLAN;
         this.hasNavigationWaypoint = false;
         this.navigationWaypointX = 0.0;
+        this.navigationWaypointY = 0.0;
         this.navigationWaypointZ = 0.0;
     }
 

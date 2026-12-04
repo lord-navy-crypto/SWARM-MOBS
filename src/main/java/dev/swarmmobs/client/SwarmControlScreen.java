@@ -217,9 +217,14 @@ public final class SwarmControlScreen extends Screen {
         int rightX = width / 2 + 10;
         int y = 108;
 
-        addToggleRow(leftX, y, "Zombie engineering", bool("engineeringEnabled"), "toggle_engineering");
-        addStatusRow(rightX, y, "Escalation",
-                "PLAN -> DETOUR -> RECOVERY -> ENGINEERING");
+        addToggleRow(leftX, y, "Zombie colony master", bool("colonyEngineeringEnabled"), "toggle_colony_engineering");
+        addStatusRow(rightX, y, "Combat allocation",
+                "SEARCH / FLANK / BREACH / RANGED_SUPPORT remain available");
+        y += 28;
+
+        addToggleRow(leftX, y, "Zombie obstacle engineering", bool("engineeringEnabled"), "toggle_engineering");
+        addStatusRow(rightX, y, "Effective engineering",
+                bool("colonyEngineeringEnabled") && bool("engineeringEnabled") ? "ACTIVE" : "OFF");
         y += 28;
 
         addNumericRow(leftX, y, "Max break hardness",
@@ -314,6 +319,19 @@ public final class SwarmControlScreen extends Screen {
         );
         y += 30;
 
+        addToggleRow(
+                leftX, y,
+                "Automatic AI refresh (opt-in)",
+                bool("aiAutoUpdate"),
+                "ai_auto_toggle"
+        );
+        addStatusRow(
+                rightX, y,
+                "Refresh interval",
+                (int) number("aiAutoIntervalTicks") + " ticks"
+        );
+        y += 30;
+
         addRenderableWidget(
                 Button.builder(
                         Component.literal("Run Strategy Recommendation"),
@@ -391,9 +409,8 @@ public final class SwarmControlScreen extends Screen {
         addRenderableWidget(
                 Button.builder(
                         Component.literal(
-                                bool("aiActiveEnabled")
-                                        ? "Active AI biases bounded high-level demand only"
-                                        : "Shadow mode: recommendations do not affect gameplay"
+                                "Capabilities=" + values.getOrDefault("aiActiveCapabilities", "none")
+                                        + " | min group=" + (int) number("aiActiveMinGroupSize")
                         ),
                         button -> {
                         }
@@ -779,6 +796,14 @@ public final class SwarmControlScreen extends Screen {
                 "toggle_obstacle"
         );
         leftY += 28;
+
+        addToggleRow(
+                rightX, rightY,
+                "Spider native climbing",
+                bool("spiderTerrainEnabled"),
+                "toggle_spider_terrain"
+        );
+        rightY += 28;
 
         addNumericRow(
                 leftX, leftY,

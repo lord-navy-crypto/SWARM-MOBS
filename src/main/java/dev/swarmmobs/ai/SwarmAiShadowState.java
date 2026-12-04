@@ -9,6 +9,12 @@ public final class SwarmAiShadowState {
         ERROR
     }
 
+    private static final SwarmStrategyDecision NO_DECISION =
+            SwarmStrategyDecision.baseline(
+                    "none",
+                    "No shadow decision has been requested yet."
+            );
+
     private static Status status = Status.IDLE;
     private static long requestSequence;
     private static long completedSequence;
@@ -18,8 +24,7 @@ public final class SwarmAiShadowState {
     private static long fallbackCount;
     private static long errorCount;
     private static String lastError = "";
-    private static SwarmStrategyDecision lastDecision =
-            SwarmStrategyDecision.baseline("none", "No shadow decision has been requested yet.");
+    private static SwarmStrategyDecision lastDecision = NO_DECISION;
 
     public static synchronized long begin(long gameTick) {
         requestSequence++;
@@ -65,6 +70,19 @@ public final class SwarmAiShadowState {
                 "deterministic-fallback",
                 "AI request failed; deterministic gameplay remained unchanged."
         );
+    }
+
+    public static synchronized void reset() {
+        status = Status.IDLE;
+        requestSequence = 0L;
+        completedSequence = 0L;
+        lastRequestGameTick = Long.MIN_VALUE;
+        lastLatencyMs = 0L;
+        successCount = 0L;
+        fallbackCount = 0L;
+        errorCount = 0L;
+        lastError = "";
+        lastDecision = NO_DECISION;
     }
 
     public static synchronized Snapshot snapshot() {

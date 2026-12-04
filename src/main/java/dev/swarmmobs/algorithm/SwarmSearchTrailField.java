@@ -10,8 +10,9 @@ public final class SwarmSearchTrailField {
     public static final int CELL_SIZE = 4;
     public static final int MAX_CELLS = 384;
     public static final long HALF_LIFE_TICKS = 360L;
+    public static final long MIN_REMARK_TICKS = 120L;
     public static final long MAX_AGE_TICKS = 2400L;
-    private static final double MAX_STRENGTH = 4.0;
+    private static final double MAX_STRENGTH = 1.0;
     private static final double FORGET_THRESHOLD = 0.025;
 
     public record Position(int x, int y, int z) {}
@@ -43,11 +44,19 @@ public final class SwarmSearchTrailField {
         prune(now);
         CellKey key = key(targetId, position);
         Cell cell = cells.get(key);
+        if (cell != null && (now < cell.lastMarkedAt
+                || now - cell.lastMarkedAt < MIN_REMARK_TICKS)) {
+            // A mob standing on the same waypoint must not repeatedly inflate
+            // its coverage signal every 40-tick search sampling interval.
+            // The location is already covered; let its existing signal decay.
+            return false;
+        }
         if (cell == null && cells.size() >= MAX_CELLS) evictWeakest(now);
         cell = cells.computeIfAbsent(key, ignored -> new Cell(now));
-        if (now < cell.lastMarkedAt) return false;
         cell.decay(now);
-        cell.strength = Math.min(MAX_STRENGTH, cell.strength + 1.0);
+        // Coverage represents a recent visit, not visit frequency. Re-visiting
+        // after the cooldown refreshes one bounded signal instead of stacking it.
+        cell.strength = Math.min(MAX_STRENGTH, 1.0);
         cell.lastMarkedAt = now;
         return true;
     }

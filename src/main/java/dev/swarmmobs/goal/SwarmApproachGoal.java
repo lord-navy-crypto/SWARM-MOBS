@@ -12,6 +12,7 @@ import dev.swarmmobs.algorithm.SwarmPathBudgetRegistry;
 import dev.swarmmobs.algorithm.SwarmPathProbePolicy;
 import dev.swarmmobs.algorithm.SwarmNavigationCommandPolicy;
 import dev.swarmmobs.algorithm.SwarmNavigationAcceptancePolicy;
+import dev.swarmmobs.algorithm.SwarmNavigationProgressPolicy;
 import dev.swarmmobs.algorithm.SwarmNavigationEpisodePolicy;
 import dev.swarmmobs.algorithm.SwarmOptionalWaypointProgressPolicy;
 import dev.swarmmobs.algorithm.SwarmOptionalGameWaypointCommitmentPolicy;
@@ -21,6 +22,8 @@ import dev.swarmmobs.algorithm.SwarmLocalPlannerPolicy;
 import dev.swarmmobs.algorithm.SwarmPathEvidencePolicy;
 import dev.swarmmobs.algorithm.SwarmNavigationRecoveryPolicy;
 import dev.swarmmobs.algorithm.SwarmSpeciesNavigationPolicy;
+import dev.swarmmobs.algorithm.SwarmSpiderTerrainPolicy;
+import dev.swarmmobs.algorithm.SwarmRouteFailureCause;
 import dev.swarmmobs.algorithm.SwarmRouteFailureRegistry;
 import dev.swarmmobs.algorithm.SwarmRecoveryCandidatePolicy;
 import dev.swarmmobs.algorithm.SwarmRangedHandoffPolicy;
@@ -28,8 +31,9 @@ import dev.swarmmobs.algorithm.SwarmZombieFlankHandoffPolicy;
 import dev.swarmmobs.algorithm.SwarmCrowdWaypointWorldPolicy;
 import dev.swarmmobs.algorithm.SwarmCreeperHandoffPolicy;
 import dev.swarmmobs.algorithm.SwarmObstacleAvoidancePolicy;
+import dev.swarmmobs.algorithm.SwarmVerticalRoutePolicy;
 import dev.swarmmobs.algorithm.SwarmObstacleHoldPolicy;
-import dev.swarmmobs.algorithm.SwarmTerrainSupportPolicy;
+import dev.swarmmobs.algorithm.SwarmObstacleProbeCadencePolicy;
 import dev.swarmmobs.algorithm.SwarmCombatPlanner.Vec2;
 import dev.swarmmobs.algorithm.TargetObservation;
 import dev.swarmmobs.config.SwarmConfig;
@@ -39,8 +43,10 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.world.entity.PathfinderMob;
 import net.minecraft.world.entity.monster.Creeper;
+import net.minecraft.world.entity.monster.Spider;
 import net.minecraft.world.entity.monster.Zombie;
 import net.minecraft.world.entity.ai.goal.Goal;
+import net.minecraft.world.entity.ai.navigation.WallClimberNavigation;
 import net.minecraft.world.entity.player.Player;
 
 import java.util.ArrayList;
@@ -56,12 +62,19 @@ import java.util.UUID;
  * vanilla ranged-combat goals can take over.
  */
 public final class SwarmApproachGoal extends Goal {
+    private static final double[] OBSTACLE_LATERAL_SCALES = {0.75, -0.75, 1.50, -1.50};
+
+    private record VerticalRouteCandidate(double y, BlockPos position) {}
+
     // Combat bridges own priority 0 only inside their bounded engagement
     // envelopes; the swarm MOVE goal remains responsible for approach outside.
     private final PathfinderMob mob;
     private double progressSampleX;
     private double progressSampleZ;
     private long progressSampleTick = Long.MIN_VALUE;
+    private double progressSampleDestinationX;
+    private double progressSampleDestinationZ;
+    private boolean progressSampleHasDestination;
     // Separate from long-term obstacle recovery: short attack-related
     // waypoints need proof of progress before their 18/30-tick leases end.
     private long optionalSampleTick = Long.MIN_VALUE;
@@ -93,8 +106,12 @@ public final class SwarmApproachGoal extends Goal {
     private double lastRejectedZ;
     private boolean obstacleDetourActive;
     private double obstacleDetourX;
+    private double obstacleDetourY = Double.NaN;
     private double obstacleDetourZ;
     private long obstacleDetourUntilTick = Long.MIN_VALUE;
+    private long lastObstacleProbeTick = Long.MIN_VALUE;
+    private double lastObstacleProbeDestinationX;
+    private double lastObstacleProbeDestinationZ;
 
     public SwarmApproachGoal(PathfinderMob mob) {
         this.mob = mob;
@@ -245,6 +262,7 @@ public final class SwarmApproachGoal extends Goal {
     @Override
     public void tick() {
         refreshMovementEpisode();
+        observeWaypointExecution(mob.getData(SwarmAttachments.AGENT_STATE.get()));
         if (updateOptionalWaypointProgress()) return;
         updateRecoveryState();
 
@@ -255,6 +273,7 @@ public final class SwarmApproachGoal extends Goal {
 
     @Override
     public void stop() {
+        observeWaypointExecution(mob.getData(SwarmAttachments.AGENT_STATE.get()));
         mob.getNavigation().stop();
         if (mob.level() instanceof ServerLevel level) {
             SwarmPathBudgetRegistry.cancel(level, mob);
@@ -262,7 +281,9 @@ public final class SwarmApproachGoal extends Goal {
         recoveryActive = false;
         recoveryUntilTick = Long.MIN_VALUE;
         obstacleDetourActive = false;
+        obstacleDetourY = Double.NaN;
         obstacleDetourUntilTick = Long.MIN_VALUE;
+        lastObstacleProbeTick = Long.MIN_VALUE;
         activeEpisodeKnown = false;
         activeEpisodeTarget = null;
         activeEpisodeMode = null;
@@ -298,7 +319,9 @@ public final class SwarmApproachGoal extends Goal {
         recoveryActive = false;
         recoveryUntilTick = Long.MIN_VALUE;
         obstacleDetourActive = false;
+        obstacleDetourY = Double.NaN;
         obstacleDetourUntilTick = Long.MIN_VALUE;
+        lastObstacleProbeTick = Long.MIN_VALUE;
         commandIssued = false;
         lastCommandTick = Long.MIN_VALUE;
         lastRejectedTick = Long.MIN_VALUE;
@@ -307,6 +330,7 @@ public final class SwarmApproachGoal extends Goal {
             SwarmPathBudgetRegistry.cancel(level, mob);
         }
         state.clearNavigationTelemetry();
+        state.clearRecentNavigationPathFailure();
         resetProgressSample();
         resetOptionalProgressSample();
     }
@@ -341,23 +365,28 @@ public final class SwarmApproachGoal extends Goal {
             resetOptionalProgressSample();
             return false;
         }
-        double remaining = Math.hypot(x - mob.getX(), z - mob.getZ());
+        // Compare both ends of the observation against one physical command
+        // anchor. A refresh of that same command cannot postpone the sample.
+        x = lastCommandX;
+        z = lastCommandZ;
         long tick = level.getGameTime();
         double shifted = Math.hypot(x - optionalSampleWaypointX,
                 z - optionalSampleWaypointZ);
-        if (optionalSampleTick == Long.MIN_VALUE
-                || optionalSampleSkeleton != skeleton
-                || lastCommandTick > optionalSampleTick) {
-            beginOptionalProgressSample(tick, x, z, remaining, skeleton);
+        if (SwarmOptionalWaypointProgressPolicy.needsNewSample(
+                tick, optionalSampleTick, optionalSampleSkeleton == skeleton, shifted)) {
+            beginOptionalProgressSample(tick, x, z,
+                    Math.hypot(x - mob.getX(), z - mob.getZ()), skeleton);
             return false;
         }
-
+        double remaining = Math.hypot(optionalSampleWaypointX - mob.getX(),
+                optionalSampleWaypointZ - mob.getZ());
         var decision = SwarmOptionalWaypointProgressPolicy.assess(
                 tick, optionalSampleTick, optionalSampleDistance, remaining,
                 shifted, mob.getNavigation().isDone());
         if (decision == SwarmOptionalWaypointProgressPolicy.Decision.RESET
                 || decision == SwarmOptionalWaypointProgressPolicy.Decision.PROGRESS) {
-            beginOptionalProgressSample(tick, x, z, remaining, skeleton);
+            beginOptionalProgressSample(tick, x, z,
+                    Math.hypot(x - mob.getX(), z - mob.getZ()), skeleton);
             return false;
         }
         if (decision == SwarmOptionalWaypointProgressPolicy.Decision.ARRIVED) {
@@ -442,21 +471,29 @@ public final class SwarmApproachGoal extends Goal {
                 * behaviorSpeedFactor;
 
         double navigationX = recoveryActive ? recoveryX : state.destinationX();
+        double navigationY = targetY;
         double navigationZ = recoveryActive ? recoveryZ : state.destinationZ();
 
         if (!recoveryActive && mob.level() instanceof ServerLevel level) {
             long gameTick = level.getGameTime();
 
-            if (!SwarmConfig.NAV_OBSTACLE_AVOIDANCE_ENABLED.get()
-                    && obstacleDetourActive) {
-                obstacleDetourActive = false;
-                obstacleDetourUntilTick = Long.MIN_VALUE;
+            boolean obstacleAvoidanceEnabled =
+                    SwarmConfig.NAV_OBSTACLE_AVOIDANCE_ENABLED.get();
+            if (!obstacleAvoidanceEnabled) {
+                lastObstacleProbeTick = Long.MIN_VALUE;
+                if (obstacleDetourActive) {
+                    obstacleDetourActive = false;
+                    obstacleDetourY = Double.NaN;
+                    obstacleDetourUntilTick = Long.MIN_VALUE;
+                }
             }
 
             if (obstacleDetourActive) {
-                double detourDistance = Math.hypot(
-                        obstacleDetourX - mob.getX(),
-                        obstacleDetourZ - mob.getZ()
+                double detourY = Double.isFinite(obstacleDetourY)
+                        ? obstacleDetourY
+                        : targetY;
+                double detourDistance = Math.sqrt(
+                        mob.distanceToSqr(obstacleDetourX, detourY, obstacleDetourZ)
                 );
 
                 obstacleDetourActive = SwarmObstacleHoldPolicy.shouldKeepDetour(
@@ -468,31 +505,49 @@ public final class SwarmApproachGoal extends Goal {
 
                 if (obstacleDetourActive) {
                     navigationX = obstacleDetourX;
+                    navigationY = detourY;
                     navigationZ = obstacleDetourZ;
+                } else {
+                    obstacleDetourY = Double.NaN;
                 }
             }
 
-            if (!obstacleDetourActive && SwarmConfig.NAV_OBSTACLE_AVOIDANCE_ENABLED.get()) {
+            if (!obstacleDetourActive && obstacleAvoidanceEnabled
+                    && SwarmObstacleProbeCadencePolicy.shouldProbe(
+                            gameTick,
+                            lastObstacleProbeTick,
+                            lastObstacleProbeDestinationX,
+                            lastObstacleProbeDestinationZ,
+                            state.destinationX(),
+                            state.destinationZ(),
+                            SwarmConfig.NAV_OBSTACLE_PROBE_INTERVAL_TICKS.get())) {
                 var avoidance = localObstacleAvoidance(
                         level,
                         new Vec2(mob.getX(), mob.getZ()),
-                        new Vec2(state.destinationX(), state.destinationZ())
+                        new Vec2(state.destinationX(), state.destinationZ()),
+                        targetY
                 );
                 if (avoidance == null) {
                     // Evidence budget denied this entire detour episode.
-                    // Preserve the existing movement command; submitting a
-                    // direct unverified path would defeat the quota.
+                    // Do not advance the probe clock: retry when budget is available.
                     return;
                 }
+                lastObstacleProbeTick = gameTick;
+                lastObstacleProbeDestinationX = state.destinationX();
+                lastObstacleProbeDestinationZ = state.destinationZ();
                 if (avoidance.active()) {
                     obstacleDetourActive = true;
                     obstacleDetourX = avoidance.waypoint().x();
+                    obstacleDetourY = avoidance.waypointY();
                     obstacleDetourZ = avoidance.waypoint().z();
                     obstacleDetourUntilTick = SwarmObstacleHoldPolicy.holdUntil(
                             gameTick,
                             SwarmConfig.NAV_OBSTACLE_HOLD_TICKS.get()
                     );
                     navigationX = obstacleDetourX;
+                    navigationY = Double.isFinite(obstacleDetourY)
+                            ? obstacleDetourY
+                            : targetY;
                     navigationZ = obstacleDetourZ;
                 }
             }
@@ -507,6 +562,7 @@ public final class SwarmApproachGoal extends Goal {
         state.updateNavigationTelemetry(
                 navigationMode,
                 navigationX,
+                navigationY,
                 navigationZ,
                 false
         );
@@ -515,7 +571,7 @@ public final class SwarmApproachGoal extends Goal {
         if (!SwarmNavigationAcceptancePolicy.mayRetry(
                 now, lastRejectedTick,
                 lastRejectedX, lastRejectedY, lastRejectedZ,
-                navigationX, targetY, navigationZ)) {
+                navigationX, navigationY, navigationZ)) {
             return;
         }
 
@@ -528,7 +584,7 @@ public final class SwarmApproachGoal extends Goal {
                     now,
                     lastCommandTick,
                     navigationX,
-                    targetY,
+                    navigationY,
                     navigationZ,
                     speed,
                     lastCommandX,
@@ -546,18 +602,24 @@ public final class SwarmApproachGoal extends Goal {
         // no complete game path. Only a successful moveTo is an ISSUED
         // command and valid evidence for the movement progress watchdog.
         boolean accepted = mob.getNavigation().moveTo(
-                navigationX, targetY, navigationZ, speed);
+                navigationX, navigationY, navigationZ, speed);
         if (!accepted) {
             if (mob.level() instanceof ServerLevel failedLevel) {
                 SwarmRouteFailureRegistry.reportFailure(failedLevel,
-                        BlockPos.containing(navigationX, targetY, navigationZ), now);
+                        SwarmAgentProfiles.profile(mob).archetype(),
+                        SwarmRouteFailureCause.NAVIGATION_COMMAND_REJECTED,
+                        BlockPos.containing(navigationX, navigationY, navigationZ), now);
             }
             commandIssued = false;
             lastRejectedTick = now;
             lastRejectedX = navigationX;
-            lastRejectedY = targetY;
+            lastRejectedY = navigationY;
             lastRejectedZ = navigationZ;
             state.recordNavigationCommandRejection();
+            state.waypointExecution().cancel();
+            if (navigationMode == SwarmNavigationMode.PLAN) {
+                state.recordNavigationPathFailure(now, state.role());
+            }
             if (state.rangedSpacingActive()) {
                 state.failRangedSpacingForRejectedPath(now);
             } else if (mob instanceof Zombie && state.shortZombieFlankActive()) {
@@ -576,13 +638,18 @@ public final class SwarmApproachGoal extends Goal {
         }
         lastRejectedTick = Long.MIN_VALUE;
         if (mob.level() instanceof ServerLevel acceptedLevel) {
-            SwarmRouteFailureRegistry.reportSuccess(acceptedLevel,
-                    BlockPos.containing(navigationX, targetY, navigationZ));
+            // Acceptance alone can still be a partial path. Clear only a
+            // previous moveTo rejection; stall/path evidence survives until
+            // the mob physically reaches this waypoint.
+            SwarmRouteFailureRegistry.reportCommandAccepted(acceptedLevel,
+                    SwarmAgentProfiles.profile(mob).archetype(),
+                    BlockPos.containing(navigationX, navigationY, navigationZ));
         }
+        state.waypointExecution().accept(navigationX, navigationY, navigationZ);
         commandIssued = true;
         lastCommandTick = now;
         lastCommandX = navigationX;
-        lastCommandY = targetY;
+        lastCommandY = navigationY;
         lastCommandZ = navigationZ;
         lastCommandSpeed = speed;
         if (navigationMode == SwarmNavigationMode.PLAN
@@ -612,7 +679,8 @@ public final class SwarmApproachGoal extends Goal {
     private SwarmObstacleAvoidancePolicy.Avoidance localObstacleAvoidance(
             ServerLevel level,
             Vec2 self,
-            Vec2 destination
+            Vec2 destination,
+            double targetY
     ) {
         Vec2 toTarget = destination.subtract(self);
         double distance = toTarget.length();
@@ -635,17 +703,53 @@ public final class SwarmApproachGoal extends Goal {
             return new SwarmObstacleAvoidancePolicy.Avoidance(destination, false, 0);
         }
 
-        double[] lateralScales = {0.75, -0.75, 1.50, -1.50};
-        List<Vec2> candidatePoints = new ArrayList<>(lateralScales.length);
-        boolean[] blockedCandidates = new boolean[lateralScales.length];
-        for (int i = 0; i < lateralScales.length; i++) {
-            Vec2 candidate = frontProbe.add(left.scale(lateralDistance * lateralScales[i]));
+        // A Spider already owns native wall-climbing navigation. When a bounded
+        // vertical face has safe landing clearance, let that navigator climb
+        // rather than forcing the generic horizontal detour planner.
+        if (canUseSpiderClimbLane(level, frontProbe.x(), frontProbe.z(), targetY)) {
+            SwarmPathBudgetRegistry.cancel(level, mob);
+            return new SwarmObstacleAvoidancePolicy.Avoidance(destination, false, 0);
+        }
+
+        List<Vec2> candidatePoints = new ArrayList<>(OBSTACLE_LATERAL_SCALES.length);
+        boolean[] blockedCandidates = new boolean[OBSTACLE_LATERAL_SCALES.length];
+        boolean hasUnblockedCandidate = false;
+        List<VerticalRouteCandidate> verticalCandidates = new ArrayList<>(2);
+        if (SwarmConfig.NAV_PATH_EVIDENCE_ENABLED.get()) {
+            for (int attempt = 0; attempt < 2; attempt++) {
+                int offset = SwarmVerticalRoutePolicy.candidateOffset(
+                        targetY - mob.getY(), attempt);
+                double candidateY = Math.floor(mob.getY()) + offset;
+                if (isProbeBlockedAtY(
+                        level, frontProbe.x(), candidateY, frontProbe.z())) {
+                    continue;
+                }
+                BlockPos candidatePosition = BlockPos.containing(
+                        frontProbe.x(), candidateY, frontProbe.z());
+                if (SwarmRouteFailureRegistry.shouldAvoid(
+                        level, SwarmAgentProfiles.profile(mob).archetype(),
+                        candidatePosition, gameTick,
+                        speciesProfile.repeatedFailureThreshold(),
+                        speciesProfile.failureMemoryTicks())) {
+                    continue;
+                }
+                // Keep both bounded candidates. A geometrically clear point
+                // may still be unreachable by Minecraft's native navigator.
+                verticalCandidates.add(new VerticalRouteCandidate(
+                        candidateY, candidatePosition));
+            }
+        }
+        for (int i = 0; i < OBSTACLE_LATERAL_SCALES.length; i++) {
+            Vec2 candidate = frontProbe.add(
+                    left.scale(lateralDistance * OBSTACLE_LATERAL_SCALES[i]));
             candidatePoints.add(candidate);
             blockedCandidates[i] = isProbeBlocked(level, candidate.x(), candidate.z())
                     || SwarmRouteFailureRegistry.shouldAvoid(level,
+                            SwarmAgentProfiles.profile(mob).archetype(),
                             BlockPos.containing(candidate.x(), mob.getY(), candidate.z()),
                             gameTick, speciesProfile.repeatedFailureThreshold(),
                             speciesProfile.failureMemoryTicks());
+            if (!blockedCandidates[i]) hasUnblockedCandidate = true;
         }
         // A blocked candidate never calls createPath. Reserving all four slots
         // wastes the shared per-tick budget and can starve viable candidates.
@@ -664,11 +768,7 @@ public final class SwarmApproachGoal extends Goal {
         }
         // No open candidate can be chosen if the entire detour is blocked.
         // Avoid an additional entity-index scan in that common wall case.
-        // Otherwise one peer snapshot covers all candidates.
-        if (requiredPathQueries == 0) {
-            SwarmPathBudgetRegistry.cancel(level, mob);
-        }
-        List<Vec2> congestionPeers = SwarmPathProbePolicy.requiredQueries(blockedCandidates, true) == 0
+        List<Vec2> congestionPeers = !hasUnblockedCandidate
                 ? List.of()
                 : findCongestionPeers(level, self, candidatePoints);
         double congestionRadius = SwarmConfig.NAV_LOCAL_CONGESTION_RADIUS.get();
@@ -677,8 +777,8 @@ public final class SwarmApproachGoal extends Goal {
         int unreachableCount = 0;
         int pathQueries = 0;
 
-        for (int i = 0; i < lateralScales.length; i++) {
-            double lateralOffset = lateralDistance * lateralScales[i];
+        for (int i = 0; i < OBSTACLE_LATERAL_SCALES.length; i++) {
+            double lateralOffset = lateralDistance * OBSTACLE_LATERAL_SCALES[i];
             Vec2 candidate = candidatePoints.get(i);
             boolean blocked = blockedCandidates[i];
             if (blocked) blockedCount++;
@@ -710,7 +810,10 @@ public final class SwarmApproachGoal extends Goal {
                 BlockPos evidencePosition = BlockPos.containing(
                         candidate.x(), mob.getY(), candidate.z());
                 if (!pathReachable) {
-                    SwarmRouteFailureRegistry.reportFailure(level, evidencePosition, gameTick);
+                    SwarmRouteFailureRegistry.reportFailure(level,
+                            SwarmAgentProfiles.profile(mob).archetype(),
+                            SwarmRouteFailureCause.PATH_EVIDENCE_REJECTED,
+                            evidencePosition, gameTick);
                     unreachableCount++;
                 }
             }
@@ -733,21 +836,100 @@ public final class SwarmApproachGoal extends Goal {
                 SwarmConfig.NAV_LOCAL_PROGRESS_WEIGHT.get(),
                 SwarmConfig.NAV_LOCAL_LATERAL_PENALTY.get(),
                 SwarmConfig.NAV_LOCAL_CONGESTION_PENALTY.get()
-                        * speciesProfile.congestionPenaltyScale(),
+                        * speciesProfile.congestionPenaltyScale()
+                        * SwarmAgentProfiles.zombieVariant(mob).congestionPenaltyMultiplier(),
                 SwarmConfig.NAV_PATH_NODE_PENALTY.get(),
                 SwarmConfig.NAV_PATH_RESIDUAL_PENALTY.get()
         );
 
+        boolean verticalFallbackActive = false;
+        int verticalCandidatesEvaluated = 0;
+        int verticalSelectedIndex = -1;
+        double verticalFallbackY = Double.NaN;
+        double verticalFallbackScore = Double.POSITIVE_INFINITY;
+
+        if (!choice.active() && SwarmConfig.NAV_PATH_EVIDENCE_ENABLED.get()) {
+            for (int i = 0; i < verticalCandidates.size(); i++) {
+                VerticalRouteCandidate candidate = verticalCandidates.get(i);
+                if (!SwarmPathBudgetRegistry.reserve(level, mob, 1)) {
+                    // Preserve the partial evidence, but defer the whole route
+                    // episode rather than treating an unqueried point as failed.
+                    int partialCandidateCount = candidates.size() + verticalCandidatesEvaluated;
+                    mob.getData(SwarmAttachments.AGENT_STATE.get()).updatePlannerTelemetry(
+                            SwarmPlannerContext.OBSTACLE_DETOUR,
+                            partialCandidateCount,
+                            blockedCount,
+                            unreachableCount,
+                            Math.max(0, partialCandidateCount - blockedCount - unreachableCount),
+                            choice.candidateIndex(),
+                            choice.score(),
+                            pathQueries
+                    );
+                    return null;
+                }
+
+                verticalCandidatesEvaluated++;
+                pathQueries++;
+                var verticalPath = mob.getNavigation().createPath(candidate.position(), 0);
+                int verticalNodeCount = verticalPath == null ? 0 : verticalPath.getNodeCount();
+                double verticalResidual = verticalPath == null
+                        ? Double.POSITIVE_INFINITY
+                        : verticalPath.getDistToTarget();
+                boolean reachable = SwarmPathEvidencePolicy.acceptable(
+                        verticalPath != null,
+                        verticalPath != null && verticalPath.canReach(),
+                        verticalResidual,
+                        SwarmConfig.NAV_PATH_MAX_RESIDUAL_DISTANCE.get()
+                );
+                double score = Math.abs(candidate.y() - mob.getY()) * 2.0
+                        + verticalNodeCount * SwarmConfig.NAV_PATH_NODE_PENALTY.get()
+                        + verticalResidual * SwarmConfig.NAV_PATH_RESIDUAL_PENALTY.get();
+
+                if (reachable) {
+                    verticalFallbackActive = true;
+                    verticalSelectedIndex = i;
+                    verticalFallbackY = candidate.y();
+                    verticalFallbackScore = score;
+                    SwarmRouteFailureRegistry.reportPathEvidenceAccepted(level,
+                            SwarmAgentProfiles.profile(mob).archetype(), candidate.position());
+                    break;
+                }
+
+                SwarmRouteFailureRegistry.reportFailure(
+                        level, SwarmAgentProfiles.profile(mob).archetype(),
+                        SwarmRouteFailureCause.PATH_EVIDENCE_REJECTED,
+                        candidate.position(), gameTick);
+                unreachableCount++;
+            }
+        }
+
+        int reportedCandidates = candidates.size() + verticalCandidatesEvaluated;
+        int selectedCandidate = verticalFallbackActive
+                ? candidates.size() + verticalSelectedIndex
+                : choice.candidateIndex();
+        double selectedScore = verticalFallbackActive
+                ? verticalFallbackScore
+                : choice.score();
         mob.getData(SwarmAttachments.AGENT_STATE.get()).updatePlannerTelemetry(
                 SwarmPlannerContext.OBSTACLE_DETOUR,
-                candidates.size(),
+                reportedCandidates,
                 blockedCount,
                 unreachableCount,
-                Math.max(0, candidates.size() - blockedCount - unreachableCount),
-                choice.candidateIndex(),
-                choice.score(),
+                Math.max(0, reportedCandidates - blockedCount - unreachableCount),
+                selectedCandidate,
+                selectedScore,
                 pathQueries
         );
+
+        if (SwarmVerticalRoutePolicy.preferVerticalFallback(
+                choice.active(), verticalFallbackActive)) {
+            return new SwarmObstacleAvoidancePolicy.Avoidance(
+                    new Vec2(frontProbe.x(), frontProbe.z()),
+                    true,
+                    0,
+                    verticalFallbackY
+            );
+        }
 
         if (!choice.active()) {
             return new SwarmObstacleAvoidancePolicy.Avoidance(destination, false, 0);
@@ -786,6 +968,50 @@ public final class SwarmApproachGoal extends Goal {
                 .toList();
     }
 
+    private boolean canUseSpiderClimbLane(ServerLevel level,
+            double x, double z, double targetY) {
+        if (!(mob instanceof Spider)
+                || !(mob.getNavigation() instanceof WallClimberNavigation)
+                || !SwarmConfig.SPIDER_TERRAIN_ADAPTATION_ENABLED.get()
+                || !Double.isFinite(targetY)
+                || targetY < mob.getY() - 0.5) {
+            return false;
+        }
+
+        BlockPos base = BlockPos.containing(x, mob.getY(), z);
+        if (!level.isInWorldBounds(base) || !level.hasChunkAt(base)) return false;
+
+        int wallHeight = 0;
+        for (int offset = 0;
+                offset <= SwarmSpiderTerrainPolicy.MAX_CLIMB_WALL_HEIGHT;
+                offset++) {
+            BlockPos wallPos = base.above(offset);
+            if (!level.isInWorldBounds(wallPos) || !level.hasChunkAt(wallPos)) {
+                return false;
+            }
+            if (level.getBlockState(wallPos)
+                    .getCollisionShape(level, wallPos).isEmpty()) {
+                break;
+            }
+            wallHeight++;
+        }
+
+        int landingY = base.getY() + wallHeight;
+        boolean headroomClear = wallHeight >= SwarmSpiderTerrainPolicy.MIN_CLIMB_WALL_HEIGHT
+                && wallHeight <= SwarmSpiderTerrainPolicy.MAX_CLIMB_WALL_HEIGHT;
+        for (int offset = 0; headroomClear && offset < 2; offset++) {
+            BlockPos clearance = new BlockPos(base.getX(), landingY + offset, base.getZ());
+            headroomClear = level.isInWorldBounds(clearance)
+                    && level.hasChunkAt(clearance)
+                    && level.getBlockState(clearance)
+                            .getCollisionShape(level, clearance).isEmpty()
+                    && level.getFluidState(clearance).isEmpty();
+        }
+
+        return SwarmSpiderTerrainPolicy.preferNativeClimb(
+                true, true, true, wallHeight, headroomClear, targetY - mob.getY());
+    }
+
     private boolean isProbeBlocked(ServerLevel level, double x, double z) {
         int minY = (int) Math.floor(mob.getY());
         int maxY = Math.max(minY, (int) Math.floor(mob.getY() + mob.getBbHeight() - 0.01));
@@ -807,18 +1033,67 @@ public final class SwarmApproachGoal extends Goal {
         }
 
         int maxDrop = SwarmConfig.NAV_MAX_PROBE_DROP_BLOCKS.get();
-        boolean[] supportByDropDepth = new boolean[maxDrop + 1];
         for (int depth = 0; depth <= maxDrop; depth++) {
             BlockPos supportPos = BlockPos.containing(x, minY - 1 - depth, z);
-            supportByDropDepth[depth] =
+            boolean supported =
                     !level.getBlockState(supportPos).getCollisionShape(level, supportPos).isEmpty()
                             || level.getFluidState(supportPos).is(FluidTags.WATER);
+            if (supported) return false;
         }
 
-        return !SwarmTerrainSupportPolicy.hasSupport(
-                supportByDropDepth,
-                maxDrop
-        );
+        // No per-probe boolean[] allocation; stop at the first valid support.
+        return true;
+    }
+
+    private boolean isProbeBlockedAtY(
+            ServerLevel level,
+            double x,
+            double feetY,
+            double z
+    ) {
+        if (!Double.isFinite(feetY)) return true;
+
+        int minY = (int) Math.floor(feetY);
+        int maxY = Math.max(minY,
+                (int) Math.floor(feetY + mob.getBbHeight() - 0.01));
+
+        for (int y = minY; y <= maxY; y++) {
+            BlockPos pos = BlockPos.containing(x, y, z);
+            if (!level.isInWorldBounds(pos) || !level.hasChunkAt(pos)) {
+                return true;
+            }
+            if (!level.getBlockState(pos)
+                    .getCollisionShape(level, pos).isEmpty()) {
+                return true;
+            }
+        }
+
+        if (!SwarmConfig.NAV_WALKABILITY_ENABLED.get()) {
+            return false;
+        }
+
+        BlockPos footPos = BlockPos.containing(x, minY, z);
+        if (!level.isInWorldBounds(footPos) || !level.hasChunkAt(footPos)) {
+            return true;
+        }
+        if (level.getFluidState(footPos).is(FluidTags.WATER)) {
+            return false;
+        }
+
+        int maxDrop = SwarmConfig.NAV_MAX_PROBE_DROP_BLOCKS.get();
+        for (int depth = 0; depth <= maxDrop; depth++) {
+            BlockPos supportPos = BlockPos.containing(x, minY - 1 - depth, z);
+            if (!level.isInWorldBounds(supportPos) || !level.hasChunkAt(supportPos)) {
+                return true;
+            }
+            boolean supported =
+                    !level.getBlockState(supportPos)
+                            .getCollisionShape(level, supportPos).isEmpty()
+                            || level.getFluidState(supportPos).is(FluidTags.WATER);
+            if (supported) return false;
+        }
+
+        return true;
     }
 
     private SwarmNavigationRecoveryPolicy.Recovery chooseRecoveryWaypoint(
@@ -849,6 +1124,7 @@ public final class SwarmApproachGoal extends Goal {
             Vec2 point = candidatePoints.get(i);
             blockedCandidates[i] = isProbeBlocked(level, point.x(), point.z())
                     || SwarmRouteFailureRegistry.shouldAvoid(level,
+                            SwarmAgentProfiles.profile(mob).archetype(),
                             BlockPos.containing(point.x(), mob.getY(), point.z()),
                             gameTick, speciesProfile.repeatedFailureThreshold(),
                             speciesProfile.failureMemoryTicks());
@@ -902,7 +1178,10 @@ public final class SwarmApproachGoal extends Goal {
                 BlockPos evidencePosition = BlockPos.containing(
                         candidate.x(), mob.getY(), candidate.z());
                 if (!pathReachable) {
-                    SwarmRouteFailureRegistry.reportFailure(level, evidencePosition, gameTick);
+                    SwarmRouteFailureRegistry.reportFailure(level,
+                            SwarmAgentProfiles.profile(mob).archetype(),
+                            SwarmRouteFailureCause.PATH_EVIDENCE_REJECTED,
+                            evidencePosition, gameTick);
                     unreachableCount++;
                 }
             }
@@ -925,7 +1204,8 @@ public final class SwarmApproachGoal extends Goal {
                 SwarmConfig.NAV_LOCAL_PROGRESS_WEIGHT.get(),
                 SwarmConfig.NAV_LOCAL_LATERAL_PENALTY.get(),
                 SwarmConfig.NAV_LOCAL_CONGESTION_PENALTY.get()
-                        * speciesProfile.congestionPenaltyScale(),
+                        * speciesProfile.congestionPenaltyScale()
+                        * SwarmAgentProfiles.zombieVariant(mob).congestionPenaltyMultiplier(),
                 SwarmConfig.NAV_PATH_NODE_PENALTY.get(),
                 SwarmConfig.NAV_PATH_RESIDUAL_PENALTY.get()
         );
@@ -985,7 +1265,8 @@ public final class SwarmApproachGoal extends Goal {
                 mob.getX() - progressSampleX,
                 mob.getZ() - progressSampleZ
         );
-        if (!state.hasDestination()) {
+        // A rejected or never-issued native command is not physical stall evidence.
+        if (!commandIssued || !state.hasDestination()) {
             resetProgressSample();
             return;
         }
@@ -995,21 +1276,60 @@ public final class SwarmApproachGoal extends Goal {
                 state.destinationZ() - mob.getZ()
         );
 
-        if (moved < SwarmConfig.NAV_STUCK_MIN_PROGRESS.get()
-                && remaining > Math.max(1.5, SwarmConfig.NAV_STUCK_MIN_PROGRESS.get() * 2.0)) {
+        // A mob can slide or oscillate along an obstacle while still
+        // changing position. Compare progress toward the same sampled
+        // destination as well as displacement; a completed partial path
+        // with no net approach is a real stall.
+        double destinationShift = progressSampleHasDestination
+                ? Math.hypot(state.destinationX() - progressSampleDestinationX,
+                        state.destinationZ() - progressSampleDestinationZ)
+                : Double.POSITIVE_INFINITY;
+        if (destinationShift > 1.5 || !progressSampleHasDestination) {
+            resetProgressSample();
+            return;
+        }
+        double sampleRemaining = Math.hypot(
+                progressSampleDestinationX - progressSampleX,
+                progressSampleDestinationZ - progressSampleZ);
+        double progressTowardDestination = sampleRemaining - Math.hypot(
+                progressSampleDestinationX - mob.getX(),
+                progressSampleDestinationZ - mob.getZ());
+        boolean stalled = SwarmNavigationProgressPolicy.isStalled(
+                moved,
+                progressTowardDestination,
+                mob.getNavigation().isDone(),
+                remaining,
+                SwarmConfig.NAV_STUCK_MIN_PROGRESS.get(),
+                Math.max(1.5, SwarmConfig.NAV_STUCK_MIN_PROGRESS.get() * 2.0));
+        if (stalled) {
+            // A native path can be accepted even when it is only a partial
+            // path. Physical no-progress over the full stuck window is a
+            // separate, real failure signal from moveTo rejection.
+            BlockPos stalledCell = BlockPos.containing(
+                    state.destinationX(), mob.getY(), state.destinationZ());
+            SwarmRouteFailureRegistry.reportFailure(level,
+                    SwarmAgentProfiles.profile(mob).archetype(),
+                    SwarmRouteFailureCause.NAVIGATION_STALLED,
+                    stalledCell, gameTick);
+            state.recordNavigationPathFailure(gameTick, state.role());
+
             var recovery = chooseRecoveryWaypoint(
                     level,
                     new Vec2(mob.getX(), mob.getZ()),
                     new Vec2(state.destinationX(), state.destinationZ())
             );
             if (recovery == null) {
-                // Budget deferral is not an unreachable path or a failed plan.
+                // The stall itself is real even when the recovery probe is
+                // budget-deferred. Start a fresh sample instead of counting
+                // the same stationary interval again on every tick.
+                resetProgressSample();
                 return;
             }
             state.recordRecoveryPlanning(recovery.active());
 
             if (recovery.active()) {
                 obstacleDetourActive = false;
+                obstacleDetourY = Double.NaN;
                 obstacleDetourUntilTick = Long.MIN_VALUE;
                 recoveryActive = true;
                 recoveryPlanAnchorX = state.destinationX();
@@ -1030,9 +1350,31 @@ public final class SwarmApproachGoal extends Goal {
         resetProgressSample();
     }
 
+    private void observeWaypointExecution(SwarmAgentState state) {
+        if (!state.waypointExecution().observe(mob.getX(), mob.getY(), mob.getZ())) return;
+        // Only physical arrival proves that a partial path actually made progress.
+        state.clearNavigationFailureStreak();
+        if (mob.level() instanceof ServerLevel level) {
+            var execution = state.waypointExecution();
+            SwarmRouteFailureRegistry.reportSuccess(level,
+                    SwarmAgentProfiles.profile(mob).archetype(),
+                    BlockPos.containing(execution.waypointX(),
+                            execution.waypointY(), execution.waypointZ()));
+        }
+    }
+
     private void resetProgressSample() {
         progressSampleX = mob.getX();
         progressSampleZ = mob.getZ();
+        SwarmAgentState state = mob.getData(SwarmAttachments.AGENT_STATE.get());
+        progressSampleHasDestination = state.hasDestination();
+        if (progressSampleHasDestination) {
+            progressSampleDestinationX = state.destinationX();
+            progressSampleDestinationZ = state.destinationZ();
+        } else {
+            progressSampleDestinationX = Double.NaN;
+            progressSampleDestinationZ = Double.NaN;
+        }
         if (mob.level() instanceof ServerLevel level) {
             progressSampleTick = level.getGameTime();
         } else {

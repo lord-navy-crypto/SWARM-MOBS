@@ -34,6 +34,21 @@ class SwarmSearchTrailFieldTest {
     }
 
     @Test
+    void repeatedSamplingOfOneWaypointDoesNotInflateCoverage() {
+        var field = new SwarmSearchTrailField();
+        var position = new SwarmSearchTrailField.Position(8, 64, 8);
+        assertTrue(field.mark(TARGET_A, position, 100));
+        assertEquals(1.0, field.coverage(TARGET_A, position, 100), 1.0e-9);
+
+        assertFalse(field.mark(TARGET_A, position, 140));
+        double decayed = Math.pow(0.5, 40.0 / SwarmSearchTrailField.HALF_LIFE_TICKS);
+        assertEquals(decayed, field.coverage(TARGET_A, position, 140), 1.0e-9);
+        assertFalse(field.mark(TARGET_A, position, 219));
+        assertTrue(field.mark(TARGET_A, position, 220));
+        assertEquals(1.0, field.coverage(TARGET_A, position, 220), 1.0e-9);
+    }
+
+    @Test
     void capacityIsBoundedAndInvalidObservationsAreRejected() {
         var field = new SwarmSearchTrailField();
         assertFalse(field.mark(null, new SwarmSearchTrailField.Position(0, 0, 0), 0));

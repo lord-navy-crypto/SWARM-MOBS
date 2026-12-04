@@ -22,18 +22,33 @@ public final class CapabilitySlotAllocator {
             List<Member> localMembers,
             int formationSlots
     ) {
-        List<UUID> sameCapability = localMembers.stream()
-                .filter(member -> member != null
-                        && member.id() != null
-                        && member.archetype() == selfArchetype)
-                .map(Member::id)
-                .toList();
+        int slots = Math.max(1, formationSlots);
+        if (self == null || localMembers == null || localMembers.isEmpty()) {
+            return 0;
+        }
 
-        return FormationSlotAllocator.allocate(
-                self,
-                sameCapability,
-                formationSlots
-        );
+        // The local roster is already capped. Count unique same-capability
+        // UUIDs preceding self with a bounded scan, avoiding one HashSet
+        // allocation for every mob on every planning sample.
+        int rank = 0;
+        for (int i = 0; i < localMembers.size(); i++) {
+            Member member = localMembers.get(i);
+            if (member == null || member.id() == null
+                    || member.id().equals(self)
+                    || member.archetype() != selfArchetype
+                    || member.id().compareTo(self) >= 0) continue;
+            boolean duplicate = false;
+            for (int prior = 0; prior < i; prior++) {
+                Member earlier = localMembers.get(prior);
+                if (earlier != null && member.id().equals(earlier.id())
+                        && earlier.archetype() == selfArchetype) {
+                    duplicate = true;
+                    break;
+                }
+            }
+            if (!duplicate) rank++;
+        }
+        return Math.floorMod(rank, slots);
     }
 
     private CapabilitySlotAllocator() {}

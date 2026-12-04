@@ -27,6 +27,7 @@ public final class SwarmConfig {
     public static final ModConfigSpec.IntValue FORMATION_SLOTS;
     public static final ModConfigSpec.IntValue FORMATION_SLOT_HYSTERESIS_TICKS;
     public static final ModConfigSpec.IntValue ROLE_HYSTERESIS_TICKS;
+    public static final ModConfigSpec.IntValue TACTICAL_PATTERN_HYSTERESIS_TICKS;
     public static final ModConfigSpec.DoubleValue FORMATION_RADIUS;
     public static final ModConfigSpec.DoubleValue SEPARATION_RADIUS;
     public static final ModConfigSpec.DoubleValue SEPARATION_WEIGHT;
@@ -52,9 +53,11 @@ public final class SwarmConfig {
     public static final ModConfigSpec.DoubleValue NAV_RECOVERY_LATERAL_DISTANCE;
     public static final ModConfigSpec.IntValue NAV_RECOVERY_DURATION_TICKS;
     public static final ModConfigSpec.BooleanValue NAV_OBSTACLE_AVOIDANCE_ENABLED;
+    public static final ModConfigSpec.BooleanValue SPIDER_TERRAIN_ADAPTATION_ENABLED;
     public static final ModConfigSpec.DoubleValue NAV_OBSTACLE_LOOKAHEAD;
     public static final ModConfigSpec.DoubleValue NAV_OBSTACLE_LATERAL_DISTANCE;
     public static final ModConfigSpec.IntValue NAV_OBSTACLE_HOLD_TICKS;
+    public static final ModConfigSpec.IntValue NAV_OBSTACLE_PROBE_INTERVAL_TICKS;
     public static final ModConfigSpec.DoubleValue NAV_OBSTACLE_ARRIVAL_TOLERANCE;
     public static final ModConfigSpec.BooleanValue NAV_WALKABILITY_ENABLED;
     public static final ModConfigSpec.IntValue NAV_MAX_PROBE_DROP_BLOCKS;
@@ -99,6 +102,10 @@ public final class SwarmConfig {
     public static final ModConfigSpec.BooleanValue NEST_COLONY_RALLY_ENABLED;
     public static final ModConfigSpec.BooleanValue BEE_FLOWER_RECRUITMENT_ENABLED;
     public static final ModConfigSpec.BooleanValue BEE_CONNECTED_HIVE_GROWTH_ENABLED;
+    public static final ModConfigSpec.BooleanValue BEE_HONEYCOMB_PRODUCTION_ENABLED;
+    public static final ModConfigSpec.BooleanValue HERD_ALERT_ENABLED;
+    public static final ModConfigSpec.BooleanValue HERD_DEFENSE_ENABLED;
+    public static final ModConfigSpec.BooleanValue HERD_SOCIAL_RECOVERY_ENABLED;
     public static final ModConfigSpec.BooleanValue BEE_COLONY_SHELTER_ENABLED;
     public static final ModConfigSpec.IntValue NEST_MAX_POPULATION;
     public static final ModConfigSpec.BooleanValue NEST_ADAPTIVE_RECRUITMENT;
@@ -109,6 +116,7 @@ public final class SwarmConfig {
     public static final ModConfigSpec.IntValue NEST_MIN_GROUP_SIZE;
     public static final ModConfigSpec.BooleanValue DIVISION_OF_LABOR_ENABLED;
     public static final ModConfigSpec.IntValue SPECIALIZATION_MIN_HOLD_TICKS;
+    public static final ModConfigSpec.IntValue SPECIALIZATION_CANDIDATE_HYSTERESIS_TICKS;
     public static final ModConfigSpec.DoubleValue SPECIALIZATION_EXPERIENCE_GAIN;
     public static final ModConfigSpec.DoubleValue SPECIALIZATION_EXPERIENCE_DECAY;
 
@@ -125,6 +133,8 @@ public final class SwarmConfig {
 
     public static final ModConfigSpec.BooleanValue EXTERNAL_AI_ENABLED;
     public static final ModConfigSpec.BooleanValue EXTERNAL_AI_ACTIVE_ENABLED;
+    public static final ModConfigSpec.BooleanValue EXTERNAL_AI_AUTO_UPDATE_ENABLED;
+    public static final ModConfigSpec.IntValue EXTERNAL_AI_AUTO_UPDATE_INTERVAL_TICKS;
     public static final ModConfigSpec.IntValue EXTERNAL_AI_ACTIVE_TTL_TICKS;
     public static final ModConfigSpec.IntValue EXTERNAL_AI_ACTIVE_MIN_HOLD_TICKS;
     public static final ModConfigSpec.ConfigValue<String> OLLAMA_BASE_URL;
@@ -176,6 +186,10 @@ public final class SwarmConfig {
         ROLE_HYSTERESIS_TICKS = BUILDER
                 .comment("How long a different tactical responsibility must remain stable before role reassignment.")
                 .defineInRange("roleHysteresisTicks", 12, 0, 200);
+
+        TACTICAL_PATTERN_HYSTERESIS_TICKS = BUILDER
+                .comment("How long a different encounter geometry must remain supported by fresh observations before an agent changes tactical pattern.")
+                .defineInRange("tacticalPatternHysteresisTicks", 12, 0, 100);
 
         FORMATION_RADIUS = BUILDER
                 .comment("Nominal ring radius around the shared target.")
@@ -277,6 +291,10 @@ public final class SwarmConfig {
                 .comment("Enable short-range terrain probing before issuing swarm navigation destinations.")
                 .define("navObstacleAvoidanceEnabled", true);
 
+        SPIDER_TERRAIN_ADAPTATION_ENABLED = BUILDER
+                .comment("Let Spider WallClimberNavigation use a locally verified, bounded safe wall-climb lane instead of an unnecessary horizontal detour.")
+                .define("spiderTerrainAdaptationEnabled", true);
+
         NAV_OBSTACLE_LOOKAHEAD = BUILDER
                 .comment("Forward probe and temporary detour distance, in blocks, for local obstacle avoidance.")
                 .defineInRange("navObstacleLookahead", 1.5, 0.5, 4.0);
@@ -288,6 +306,10 @@ public final class SwarmConfig {
         NAV_OBSTACLE_HOLD_TICKS = BUILDER
                 .comment("Minimum time an obstacle detour is held to avoid left/right oscillation near obstacle edges.")
                 .defineInRange("navObstacleHoldTicks", 12, 0, 100);
+
+        NAV_OBSTACLE_PROBE_INTERVAL_TICKS = BUILDER
+                .comment("Minimum ticks between local obstacle probes while the destination is stable. A destination shift of one block triggers an immediate recheck.")
+                .defineInRange("navObstacleProbeIntervalTicks", 6, 1, 20);
 
         NAV_OBSTACLE_ARRIVAL_TOLERANCE = BUILDER
                 .comment("Distance from a temporary obstacle-detour waypoint that releases the detour early.")
@@ -460,6 +482,22 @@ public final class SwarmConfig {
                 .comment("EXPERIMENTAL: expand vanilla bee nests or beehives into adjacent air when full of bees and full of honey. Consumes the parent's honey level; OFF by default.")
                 .define("beeConnectedHiveGrowthEnabled", false);
 
+        BEE_HONEYCOMB_PRODUCTION_ENABLED = BUILDER
+                .comment("EXPERIMENTAL: a partially occupied, full-honey vanilla hive may produce one honeycomb from four honey levels. OFF by default; requires mobGriefing.")
+                .define("beeHoneycombProductionEnabled", false);
+
+        HERD_ALERT_ENABLED = BUILDER
+                .comment("EXPERIMENTAL: pigs, cows and sheep may use vanilla PanicGoal when a nearby same-species animal is visibly hurt or burning. No attack targets, relay or forced chunk loads. OFF by default.")
+                .define("herdAlertEnabled", false);
+
+        HERD_DEFENSE_ENABLED = BUILDER
+                .comment("EXPERIMENTAL: adult pigs, cows and sheep may deal a small immediate vanilla damage response to a direct nearby in-game hit. No pursuit or target assignment. OFF by default.")
+                .define("herdDefenseEnabled", false);
+
+        HERD_SOCIAL_RECOVERY_ENABLED = BUILDER
+                .comment("EXPERIMENTAL: idle pigs, cows, sheep and untamed wolves may briefly regroup with a visible same-species peer after a quiet recovery interval. OFF by default. No attack targets.")
+                .define("herdSocialRecoveryEnabled", false);
+
         BEE_COLONY_SHELTER_ENABLED = BUILDER
                 .comment("EXPERIMENTAL: locally warn unladen vanilla Bees about visible hostile mobs near their own hive and let a deterministic subset return home. Does not assign attack targets; OFF by default.")
                 .define("beeColonyShelterEnabled", false);
@@ -503,6 +541,10 @@ public final class SwarmConfig {
         SPECIALIZATION_MIN_HOLD_TICKS = BUILDER
                 .comment("Minimum time a dynamic specialization is held before switching to another task.")
                 .defineInRange("minHoldTicks", 30, 0, 400);
+
+        SPECIALIZATION_CANDIDATE_HYSTERESIS_TICKS = BUILDER
+                .comment("A replacement task/specialization must remain the same for this many ticks before it can replace the current assignment.")
+                .defineInRange("candidateHysteresisTicks", 12, 0, 100);
 
         SPECIALIZATION_EXPERIENCE_GAIN = BUILDER
                 .comment("Experience reinforcement added to the active task on each planning update.")
@@ -567,6 +609,14 @@ public final class SwarmConfig {
         EXTERNAL_AI_ACTIVE_ENABLED = BUILDER
                 .comment("Allow explicitly requested, sanitized Ollama strategy decisions to influence bounded high-level swarm multipliers. OFF by default.")
                 .define("activeEnabled", false);
+
+        EXTERNAL_AI_AUTO_UPDATE_ENABLED = BUILDER
+                .comment("Automatically refresh bounded active strategies at a low frequency. Requires provider and active strategy to be enabled; OFF by default.")
+                .define("autoUpdateEnabled", false);
+
+        EXTERNAL_AI_AUTO_UPDATE_INTERVAL_TICKS = BUILDER
+                .comment("Minimum interval between automatic local Ollama strategy requests. 200 ticks = 10 seconds.")
+                .defineInRange("autoUpdateIntervalTicks", 200, 100, 2400);
 
         EXTERNAL_AI_ACTIVE_TTL_TICKS = BUILDER
                 .comment("How long one accepted active AI strategy remains valid before deterministic baseline resumes.")

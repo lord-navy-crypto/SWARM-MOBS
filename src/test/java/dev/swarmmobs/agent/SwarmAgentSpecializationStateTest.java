@@ -87,4 +87,67 @@ class SwarmAgentSpecializationStateTest {
         assertEquals(0.20, state.taskExperience(SwarmTaskType.SEARCH), 1e-9);
         assertEquals(0.10, state.taskExperience(SwarmTaskType.FLANK), 1e-9);
     }
+    @Test
+    void candidateMustRemainStableBeforeReplacingAnAssignment() {
+        SwarmAgentState state = new SwarmAgentState();
+        assertEquals(SwarmSpecialization.VANGUARD,
+                state.stabilizeSpecialization(SwarmTaskType.BREACH,
+                        SwarmSpecialization.VANGUARD, 100L, 30, 12));
+
+        assertEquals(SwarmSpecialization.VANGUARD,
+                state.stabilizeSpecialization(SwarmTaskType.ENGINEERING,
+                        SwarmSpecialization.ENGINEER, 129L, 30, 12));
+        assertEquals(SwarmSpecialization.VANGUARD,
+                state.stabilizeSpecialization(SwarmTaskType.ENGINEERING,
+                        SwarmSpecialization.ENGINEER, 130L, 30, 12));
+        assertEquals(SwarmSpecialization.VANGUARD,
+                state.stabilizeSpecialization(SwarmTaskType.ENGINEERING,
+                        SwarmSpecialization.ENGINEER, 140L, 30, 12));
+        assertEquals(SwarmSpecialization.ENGINEER,
+                state.stabilizeSpecialization(SwarmTaskType.ENGINEERING,
+                        SwarmSpecialization.ENGINEER, 141L, 30, 12));
+        assertEquals(1L, state.specializationSwitchCount());
+    }
+
+    @Test
+    void changingCandidateRestartsTheStabilityWindow() {
+        SwarmAgentState state = new SwarmAgentState();
+        state.stabilizeSpecialization(SwarmTaskType.BREACH,
+                SwarmSpecialization.VANGUARD, 100L, 30, 12);
+
+        state.stabilizeSpecialization(SwarmTaskType.ENGINEERING,
+                SwarmSpecialization.ENGINEER, 110L, 30, 12);
+        state.stabilizeSpecialization(SwarmTaskType.FLANK,
+                SwarmSpecialization.FLANKER_LEFT, 115L, 30, 12);
+        state.stabilizeSpecialization(SwarmTaskType.ENGINEERING,
+                SwarmSpecialization.ENGINEER, 120L, 30, 12);
+
+        assertEquals(SwarmSpecialization.VANGUARD,
+                state.stabilizeSpecialization(SwarmTaskType.ENGINEERING,
+                        SwarmSpecialization.ENGINEER, 131L, 30, 12));
+        assertEquals(SwarmSpecialization.ENGINEER,
+                state.stabilizeSpecialization(SwarmTaskType.ENGINEERING,
+                        SwarmSpecialization.ENGINEER, 132L, 30, 12));
+        assertEquals(1L, state.specializationSwitchCount());
+    }
+
+    @Test
+    void returningToCurrentAssignmentCancelsPendingReplacement() {
+        SwarmAgentState state = new SwarmAgentState();
+        state.stabilizeSpecialization(SwarmTaskType.BREACH,
+                SwarmSpecialization.VANGUARD, 100L, 30, 12);
+        state.stabilizeSpecialization(SwarmTaskType.ENGINEERING,
+                SwarmSpecialization.ENGINEER, 110L, 30, 12);
+
+        assertEquals(SwarmSpecialization.VANGUARD,
+                state.stabilizeSpecialization(SwarmTaskType.BREACH,
+                        SwarmSpecialization.VANGUARD, 115L, 30, 12));
+        assertEquals(SwarmSpecialization.VANGUARD,
+                state.stabilizeSpecialization(SwarmTaskType.ENGINEERING,
+                        SwarmSpecialization.ENGINEER, 130L, 30, 12));
+        assertEquals(SwarmSpecialization.ENGINEER,
+                state.stabilizeSpecialization(SwarmTaskType.ENGINEERING,
+                        SwarmSpecialization.ENGINEER, 142L, 30, 12));
+    }
+
 }

@@ -9,6 +9,7 @@ import dev.swarmmobs.agent.SwarmAgentState;
 import dev.swarmmobs.agent.SwarmSpecialization;
 import dev.swarmmobs.agent.SwarmTaskType;
 import dev.swarmmobs.ai.SwarmAiActiveState;
+import dev.swarmmobs.ai.SwarmAiAutoUpdateService;
 import dev.swarmmobs.data.SwarmAttachments;
 import net.minecraft.world.entity.PathfinderMob;
 import net.minecraft.world.entity.EntityType;
@@ -74,6 +75,16 @@ public final class SwarmControlNetwork {
             return;
         }
 
+        if ("perf_sampler_start".equals(payload.action()) || "perf_sampler_stop".equals(payload.action())) {
+            if ("perf_sampler_start".equals(payload.action())) {
+                dev.swarmmobs.debug.ServerTickSampler.start(player.serverLevel().getServer());
+            } else {
+                dev.swarmmobs.debug.ServerTickSampler.stop(player.serverLevel().getServer());
+            }
+            sendSnapshot(player);
+            return;
+        }
+
         // Absolute setters make Save idempotent even after reopening or packet retries.
         if (payload.action().startsWith("set:")) {
             if (!applyAbsoluteAction(payload.action().substring(4), payload.value())) {
@@ -96,14 +107,96 @@ public final class SwarmControlNetwork {
         SwarmControlClient.acceptSnapshot(payload.data());
     }
 
+    private static void setZombieColonyEngineeringEnabled(boolean enabled) {
+        SwarmConfig.ZOMBIE_COLONY_ENGINEERING_ENABLED.set(enabled);
+        if (enabled) return;
+
+        SwarmConfig.ZOMBIE_ENGINEERING_ENABLED.set(false);
+        SwarmConfig.NEST_CONSTRUCTION_ENABLED.set(false);
+        SwarmConfig.NEST_LIFECYCLE_ENABLED.set(false);
+        SwarmConfig.NEST_HAULING_ENABLED.set(false);
+        SwarmConfig.NEST_BERRY_FORAGING_ENABLED.set(false);
+        SwarmConfig.NEST_BLOCK_GATHER_ENABLED.set(false);
+        SwarmConfig.NEST_CROP_REPLANT_ENABLED.set(false);
+        SwarmConfig.NEST_ANIMAL_HUNT_ENABLED.set(false);
+        SwarmConfig.NEST_VISIBLE_EXPANSION_ENABLED.set(false);
+        SwarmConfig.NEST_CONNECTED_CORE_GROWTH_ENABLED.set(false);
+        SwarmConfig.NEST_ADAPTIVE_STOCK_ENABLED.set(false);
+        SwarmConfig.NEST_ADAPTIVE_RECRUITMENT.set(false);
+        SwarmConfig.NEST_PHEROMONES_ENABLED.set(false);
+        SwarmConfig.NEST_PHEROMONE_EXPLORATION_ENABLED.set(false);
+    }
+
     /** Cloth Save sends desired values, not inversion commands or deltas. */
     private static boolean applyAbsoluteAction(String action, double value) {
         if (!Double.isFinite(value)) return false;
         switch (action) {
-            case "toggle_master" -> { SwarmConfig.ENABLED.set(value >= 0.5); return true; }
-            case "ai_toggle" -> { SwarmConfig.EXTERNAL_AI_ENABLED.set(value >= 0.5); if (value < 0.5) SwarmAiActiveState.clear(); return true; }
-            case "ai_active_toggle" -> { SwarmConfig.EXTERNAL_AI_ACTIVE_ENABLED.set(value >= 0.5); if (value < 0.5) SwarmAiActiveState.clear(); return true; }
+            case "perf_plan_interval" -> { SwarmConfig.PLAN_INTERVAL_TICKS.set((int) Math.round(Math.max(1, Math.min(40, value)))); return true; }
+            case "perf_neighbor_radius" -> { SwarmConfig.NEIGHBOR_RADIUS.set(Math.max(2.0, Math.min(64.0, value))); return true; }
+            case "perf_max_neighbors" -> { SwarmConfig.MAX_NEIGHBORS.set((int) Math.round(Math.max(1, Math.min(64, value)))); return true; }
+            case "perf_target_radius" -> { SwarmConfig.TARGET_RADIUS.set(Math.max(4.0, Math.min(96.0, value))); return true; }
+            case "perf_probe_interval" -> { SwarmConfig.NAV_OBSTACLE_PROBE_INTERVAL_TICKS.set((int) Math.round(Math.max(1, Math.min(20, value)))); return true; }
+            case "perf_target_memory" -> { SwarmConfig.TARGET_MEMORY_TICKS.set((int) Math.round(Math.max(1, Math.min(1200, value)))); return true; }
+            case "perf_search_phase" -> { SwarmConfig.SEARCH_PHASE_TICKS.set((int) Math.round(Math.max(5, Math.min(200, value)))); return true; }
+            case "perf_search_trail" -> { SwarmConfig.SEARCH_TRAIL_COVERAGE_ENABLED.set(value >= 0.5); return true; }
+            case "perf_obstacle_hold" -> { SwarmConfig.NAV_OBSTACLE_HOLD_TICKS.set((int) Math.round(Math.max(0, Math.min(100, value)))); return true; }
+            case "perf_pattern_hold" -> { SwarmConfig.TACTICAL_PATTERN_HYSTERESIS_TICKS.set((int) Math.round(Math.max(0, Math.min(100, value)))); return true; }
+            case "perf_specialization_candidate" -> { SwarmConfig.SPECIALIZATION_CANDIDATE_HYSTERESIS_TICKS.set((int) Math.round(Math.max(0, Math.min(100, value)))); return true; }
+            case "feature_engineering_path" -> { SwarmConfig.ZOMBIE_ENGINEERING_PATH_EVIDENCE_ENABLED.set(value >= 0.5); return true; }
+            case "feature_nest_connected" -> { SwarmConfig.NEST_CONNECTED_CORE_GROWTH_ENABLED.set(value >= 0.5); return true; }
+            case "feature_nest_rally" -> { SwarmConfig.NEST_COLONY_RALLY_ENABLED.set(value >= 0.5); return true; }
+            case "feature_bee_recruitment" -> { SwarmConfig.BEE_FLOWER_RECRUITMENT_ENABLED.set(value >= 0.5); return true; }
+            case "feature_bee_hive" -> { SwarmConfig.BEE_CONNECTED_HIVE_GROWTH_ENABLED.set(value >= 0.5); return true; }
+            case "feature_bee_honeycomb" -> { SwarmConfig.BEE_HONEYCOMB_PRODUCTION_ENABLED.set(value >= 0.5); return true; }
+            case "feature_bee_shelter" -> { SwarmConfig.BEE_COLONY_SHELTER_ENABLED.set(value >= 0.5); return true; }
+            case "feature_herd_alert" -> { SwarmConfig.HERD_ALERT_ENABLED.set(value >= 0.5); return true; }
+            case "feature_herd_defense" -> { SwarmConfig.HERD_DEFENSE_ENABLED.set(value >= 0.5); return true; }
+            case "feature_herd_recovery" -> { SwarmConfig.HERD_SOCIAL_RECOVERY_ENABLED.set(value >= 0.5); return true; }
+            case "feature_ai_interval" -> { SwarmConfig.EXTERNAL_AI_AUTO_UPDATE_INTERVAL_TICKS.set((int) Math.round(Math.max(100, Math.min(2400, value)))); SwarmAiAutoUpdateService.resetSchedule(); return true; }
+            case "toggle_master" -> {
+                boolean next = value >= 0.5;
+                SwarmConfig.ENABLED.set(next);
+                if (!next) {
+                    SwarmConfig.EXTERNAL_AI_ACTIVE_ENABLED.set(false);
+                    SwarmConfig.EXTERNAL_AI_AUTO_UPDATE_ENABLED.set(false);
+                    SwarmAiActiveState.clear();
+                    SwarmAiAutoUpdateService.resetSchedule();
+                }
+                return true;
+            }
+            case "ai_toggle" -> {
+                boolean next = value >= 0.5;
+                SwarmConfig.EXTERNAL_AI_ENABLED.set(next);
+                if (!next) {
+                    SwarmConfig.EXTERNAL_AI_ACTIVE_ENABLED.set(false);
+                    SwarmConfig.EXTERNAL_AI_AUTO_UPDATE_ENABLED.set(false);
+                    SwarmAiActiveState.clear();
+                    SwarmAiAutoUpdateService.resetSchedule();
+                }
+                return true;
+            }
+            case "ai_active_toggle" -> {
+                boolean next = value >= 0.5;
+                SwarmConfig.EXTERNAL_AI_ACTIVE_ENABLED.set(next);
+                if (!next) {
+                    SwarmConfig.EXTERNAL_AI_AUTO_UPDATE_ENABLED.set(false);
+                    SwarmAiActiveState.clear();
+                    SwarmAiAutoUpdateService.resetSchedule();
+                }
+                return true;
+            }
+            case "ai_auto_toggle" -> {
+                boolean next = value >= 0.5
+                        && SwarmConfig.ENABLED.get()
+                        && SwarmConfig.EXTERNAL_AI_ENABLED.get()
+                        && SwarmConfig.EXTERNAL_AI_ACTIVE_ENABLED.get();
+                SwarmConfig.EXTERNAL_AI_AUTO_UPDATE_ENABLED.set(next);
+                SwarmAiAutoUpdateService.resetSchedule();
+                return true;
+            }
+            case "toggle_colony_engineering" -> { setZombieColonyEngineeringEnabled(value >= 0.5); return true; }
             case "toggle_engineering" -> { SwarmConfig.ZOMBIE_ENGINEERING_ENABLED.set(value >= 0.5); return true; }
+            case "toggle_spider_terrain" -> { SwarmConfig.SPIDER_TERRAIN_ADAPTATION_ENABLED.set(value >= 0.5); return true; }
             case "engineering_hardness_delta" -> { SwarmConfig.ZOMBIE_ENGINEERING_MAX_BREAK_HARDNESS.set(Math.max(0.0, Math.min(10.0, value))); return true; }
             case "engineering_carry_delta" -> { SwarmConfig.ZOMBIE_ENGINEERING_MAX_CARRIED_BLOCKS.set((int) Math.round(Math.max(0, Math.min(16, value)))); return true; }
             case "engineering_radius_delta" -> { SwarmConfig.ZOMBIE_ENGINEERING_TASK_RADIUS.set(Math.max(2.0, Math.min(24.0, value))); return true; }
@@ -193,7 +286,8 @@ public final class SwarmControlNetwork {
                 SwarmConfig.NAV_OBSTACLE_AVOIDANCE_ENABLED.set(true);
                 SwarmConfig.NAV_WALKABILITY_ENABLED.set(true);
                 SwarmConfig.NAV_PATH_EVIDENCE_ENABLED.set(true);
-                SwarmConfig.ZOMBIE_ENGINEERING_ENABLED.set(true);
+                SwarmConfig.ZOMBIE_COLONY_ENGINEERING_ENABLED.set(enabled);
+                SwarmConfig.ZOMBIE_ENGINEERING_ENABLED.set(enabled);
                 SwarmConfig.ZOMBIE_ENGINEERING_PATH_EVIDENCE_ENABLED.set(true);
                 SwarmConfig.NEST_CONSTRUCTION_ENABLED.set(enabled);
                 SwarmConfig.NEST_LIFECYCLE_ENABLED.set(enabled);
@@ -203,10 +297,11 @@ public final class SwarmControlNetwork {
                 SwarmConfig.NEST_CROP_REPLANT_ENABLED.set(enabled);
                 SwarmConfig.NEST_ANIMAL_HUNT_ENABLED.set(enabled);
                 SwarmConfig.NEST_VISIBLE_EXPANSION_ENABLED.set(enabled);
-                SwarmConfig.NEST_ADAPTIVE_STOCK_ENABLED.set(true);
-                SwarmConfig.NEST_ADAPTIVE_RECRUITMENT.set(true);
-                SwarmConfig.NEST_PHEROMONES_ENABLED.set(true);
-                SwarmConfig.NEST_PHEROMONE_EXPLORATION_ENABLED.set(true);
+                SwarmConfig.NEST_CONNECTED_CORE_GROWTH_ENABLED.set(enabled);
+                SwarmConfig.NEST_ADAPTIVE_STOCK_ENABLED.set(enabled);
+                SwarmConfig.NEST_ADAPTIVE_RECRUITMENT.set(enabled);
+                SwarmConfig.NEST_PHEROMONES_ENABLED.set(enabled);
+                SwarmConfig.NEST_PHEROMONE_EXPLORATION_ENABLED.set(enabled);
                 if (enabled) {
                     SwarmConfig.NEST_BUILD_INTERVAL_TICKS.set(100);
                     SwarmConfig.NEST_GATHER_INTERVAL.set(60);
@@ -221,7 +316,16 @@ public final class SwarmControlNetwork {
                             .set(true, player.getServer());
                 }
             }
-            case "toggle_master" -> SwarmConfig.ENABLED.set(!SwarmConfig.ENABLED.get());
+            case "toggle_master" -> {
+                boolean next = !SwarmConfig.ENABLED.get();
+                SwarmConfig.ENABLED.set(next);
+                if (!next) {
+                    SwarmConfig.EXTERNAL_AI_ACTIVE_ENABLED.set(false);
+                    SwarmConfig.EXTERNAL_AI_AUTO_UPDATE_ENABLED.set(false);
+                    SwarmAiActiveState.clear();
+                    SwarmAiAutoUpdateService.resetSchedule();
+                }
+            }
             case "support_position_toggle" -> SwarmConfig.SUPPORT_POSITION_OPTIMIZATION_ENABLED.set(
                     !SwarmConfig.SUPPORT_POSITION_OPTIMIZATION_ENABLED.get());
 
@@ -229,8 +333,19 @@ public final class SwarmControlNetwork {
                 boolean next = !SwarmConfig.EXTERNAL_AI_ENABLED.get();
                 SwarmConfig.EXTERNAL_AI_ENABLED.set(next);
                 if (!next) {
+                    SwarmConfig.EXTERNAL_AI_ACTIVE_ENABLED.set(false);
+                    SwarmConfig.EXTERNAL_AI_AUTO_UPDATE_ENABLED.set(false);
                     SwarmAiActiveState.clear();
+                    SwarmAiAutoUpdateService.resetSchedule();
                 }
+            }
+            case "ai_auto_toggle" -> {
+                boolean next = !SwarmConfig.EXTERNAL_AI_AUTO_UPDATE_ENABLED.get()
+                        && SwarmConfig.ENABLED.get()
+                        && SwarmConfig.EXTERNAL_AI_ENABLED.get()
+                        && SwarmConfig.EXTERNAL_AI_ACTIVE_ENABLED.get();
+                SwarmConfig.EXTERNAL_AI_AUTO_UPDATE_ENABLED.set(next);
+                SwarmAiAutoUpdateService.resetSchedule();
             }
             case "ai_shadow" -> SwarmAiShadowService.request(player.serverLevel())
                     .whenComplete((decision, error) ->
@@ -301,8 +416,12 @@ public final class SwarmControlNetwork {
                 SwarmConfig.SPECIALIZATION_EXPERIENCE_DECAY.set(0.995);
             }
 
+            case "toggle_colony_engineering" ->
+                    setZombieColonyEngineeringEnabled(!SwarmConfig.ZOMBIE_COLONY_ENGINEERING_ENABLED.get());
             case "toggle_engineering" ->
                     SwarmConfig.ZOMBIE_ENGINEERING_ENABLED.set(!SwarmConfig.ZOMBIE_ENGINEERING_ENABLED.get());
+            case "toggle_spider_terrain" ->
+                    SwarmConfig.SPIDER_TERRAIN_ADAPTATION_ENABLED.set(!SwarmConfig.SPIDER_TERRAIN_ADAPTATION_ENABLED.get());
             case "engineering_hardness_delta" -> SwarmConfig.ZOMBIE_ENGINEERING_MAX_BREAK_HARDNESS.set(clamp(
                     SwarmConfig.ZOMBIE_ENGINEERING_MAX_BREAK_HARDNESS.get() + value,
                     0.0,
@@ -439,7 +558,9 @@ public final class SwarmControlNetwork {
                 boolean next = !SwarmConfig.EXTERNAL_AI_ACTIVE_ENABLED.get();
                 SwarmConfig.EXTERNAL_AI_ACTIVE_ENABLED.set(next);
                 if (!next) {
+                    SwarmConfig.EXTERNAL_AI_AUTO_UPDATE_ENABLED.set(false);
                     SwarmAiActiveState.clear();
+                    SwarmAiAutoUpdateService.resetSchedule();
                 }
             }
 
@@ -702,7 +823,9 @@ public final class SwarmControlNetwork {
 
                 SwarmConfig.EXTERNAL_AI_ENABLED.set(false);
                 SwarmConfig.EXTERNAL_AI_ACTIVE_ENABLED.set(false);
+                SwarmConfig.EXTERNAL_AI_AUTO_UPDATE_ENABLED.set(false);
                 SwarmAiActiveState.clear();
+                SwarmAiAutoUpdateService.resetSchedule();
             }
 
             default -> {
@@ -722,7 +845,7 @@ public final class SwarmControlNetwork {
         var colonyModel = colony.science();
         var ai = SwarmAiShadowState.snapshot();
         var decision = ai.lastDecision();
-        var activeAi = SwarmAiActiveState.snapshot(level.getGameTime());
+        var activeAi = SwarmAiActiveState.snapshot(level.dimension().location().toString(), level.getGameTime());
         boolean masterEnabled = SwarmConfig.ENABLED.get();
         boolean exposeDynamicAssignments =
                 SwarmControlEffectiveStatePolicy.exposeDynamicAssignments(
@@ -889,6 +1012,28 @@ public final class SwarmControlNetwork {
                 pair("aiRationale", decision.rationale()),
                 pair("aiLastError", ai.lastError()),
                 pair("master", masterEnabled),
+                pair("serverTickSample", dev.swarmmobs.debug.ServerTickSampler.report(level.getServer()).replace(';', ',')),
+                pair("planIntervalTicks", SwarmConfig.PLAN_INTERVAL_TICKS.get()),
+                pair("neighborRadius", SwarmConfig.NEIGHBOR_RADIUS.get()),
+                pair("maxNeighbors", SwarmConfig.MAX_NEIGHBORS.get()),
+                pair("targetRadius", SwarmConfig.TARGET_RADIUS.get()),
+                pair("obstacleProbeInterval", SwarmConfig.NAV_OBSTACLE_PROBE_INTERVAL_TICKS.get()),
+                pair("targetMemoryTicks", SwarmConfig.TARGET_MEMORY_TICKS.get()),
+                pair("searchPhaseTicks", SwarmConfig.SEARCH_PHASE_TICKS.get()),
+                pair("searchTrailCoverage", SwarmConfig.SEARCH_TRAIL_COVERAGE_ENABLED.get()),
+                pair("obstacleHoldTicks", SwarmConfig.NAV_OBSTACLE_HOLD_TICKS.get()),
+                pair("tacticalPatternHold", SwarmConfig.TACTICAL_PATTERN_HYSTERESIS_TICKS.get()),
+                pair("specializationCandidateHold", SwarmConfig.SPECIALIZATION_CANDIDATE_HYSTERESIS_TICKS.get()),
+                pair("engineeringPathEvidence", SwarmConfig.ZOMBIE_ENGINEERING_PATH_EVIDENCE_ENABLED.get()),
+                pair("nestConnectedCoreGrowth", SwarmConfig.NEST_CONNECTED_CORE_GROWTH_ENABLED.get()),
+                pair("nestColonyRally", SwarmConfig.NEST_COLONY_RALLY_ENABLED.get()),
+                pair("beeFlowerRecruitment", SwarmConfig.BEE_FLOWER_RECRUITMENT_ENABLED.get()),
+                pair("beeConnectedHiveGrowth", SwarmConfig.BEE_CONNECTED_HIVE_GROWTH_ENABLED.get()),
+                pair("beeHoneycombProduction", SwarmConfig.BEE_HONEYCOMB_PRODUCTION_ENABLED.get()),
+                pair("beeColonyShelter", SwarmConfig.BEE_COLONY_SHELTER_ENABLED.get()),
+                pair("herdAlert", SwarmConfig.HERD_ALERT_ENABLED.get()),
+                pair("herdDefense", SwarmConfig.HERD_DEFENSE_ENABLED.get()),
+                pair("herdSocialRecovery", SwarmConfig.HERD_SOCIAL_RECOVERY_ENABLED.get()),
                 pair("liveAgents", zombies + skeletons + spiders + creepers),
                 pair("staleRouteResets", Math.min(Integer.MAX_VALUE, staleRouteResets)),
                 pair("laneBlockedFallbacks", Math.min(Integer.MAX_VALUE, laneBlockedFallbacks)),
@@ -1035,6 +1180,7 @@ public final class SwarmControlNetwork {
                 pair("specializationHoldTicks", SwarmConfig.SPECIALIZATION_MIN_HOLD_TICKS.get()),
                 pair("specializationExperienceGain", SwarmConfig.SPECIALIZATION_EXPERIENCE_GAIN.get()),
                 pair("specializationExperienceDecay", SwarmConfig.SPECIALIZATION_EXPERIENCE_DECAY.get()),
+                pair("colonyEngineeringEnabled", SwarmConfig.ZOMBIE_COLONY_ENGINEERING_ENABLED.get()),
                 pair("engineeringEnabled", SwarmConfig.ZOMBIE_ENGINEERING_ENABLED.get()),
                 pair("engineeringMaxHardness", SwarmConfig.ZOMBIE_ENGINEERING_MAX_BREAK_HARDNESS.get()),
                 pair("engineeringMaxCarry", SwarmConfig.ZOMBIE_ENGINEERING_MAX_CARRIED_BLOCKS.get()),
@@ -1049,6 +1195,11 @@ public final class SwarmControlNetwork {
                 pair("metricEngineeringClaimed", (int) Math.min(Integer.MAX_VALUE, metrics.engineeringTasksClaimed())),
                 pair("metricEngineeringCompleted", (int) Math.min(Integer.MAX_VALUE, metrics.engineeringTasksCompleted())),
                 pair("aiActiveEnabled", SwarmConfig.EXTERNAL_AI_ACTIVE_ENABLED.get()),
+                pair("aiAutoUpdate", SwarmConfig.EXTERNAL_AI_AUTO_UPDATE_ENABLED.get()),
+                pair("aiAutoIntervalTicks", SwarmConfig.EXTERNAL_AI_AUTO_UPDATE_INTERVAL_TICKS.get()),
+                pair("aiActiveCapabilities", String.join(",",
+                        activeAi.plan().allowedBehaviors().stream().map(Enum::name).toList())),
+                pair("aiActiveMinGroupSize", activeAi.plan().minimumGroupSize()),
                 pair("aiActive", effectiveActiveAi),
                 pair("aiActiveMode", effectiveActiveAi
                         ? activeAi.decision().mode().name()
@@ -1124,6 +1275,7 @@ public final class SwarmControlNetwork {
                 pair("pathBudgetGranted", (int) Math.min(Integer.MAX_VALUE, pathBudget.reservationsGranted())),
                 pair("pathBudgetDeferred", (int) Math.min(Integer.MAX_VALUE, pathBudget.reservationsDeferred())),
                 pair("navPathEvidenceEnabled", SwarmConfig.NAV_PATH_EVIDENCE_ENABLED.get()),
+                pair("spiderTerrainEnabled", SwarmConfig.SPIDER_TERRAIN_ADAPTATION_ENABLED.get()),
                 pair("navPathNodePenalty", SwarmConfig.NAV_PATH_NODE_PENALTY.get()),
                 pair("navPathResidualPenalty", SwarmConfig.NAV_PATH_RESIDUAL_PENALTY.get()),
                 pair("navPathMaxResidual", SwarmConfig.NAV_PATH_MAX_RESIDUAL_DISTANCE.get())

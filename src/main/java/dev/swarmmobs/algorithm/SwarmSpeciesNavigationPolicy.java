@@ -24,21 +24,22 @@ public final class SwarmSpeciesNavigationPolicy {
         }
     }
 
+    private static final Profile ASSAULT =
+            new Profile(1.0, 1.0, 1.0, 2, 140);
+    private static final Profile RANGED_SUPPORT =
+            new Profile(1.10, 1.10, 1.15, 2, 160);
+    private static final Profile FLANKER =
+            new Profile(1.25, 1.30, 0.90, 2, 100);
+    private static final Profile BREACHER =
+            new Profile(0.85, 0.85, 1.10, 3, 200);
+
     public static Profile profile(SwarmAgentArchetype archetype) {
-        if (archetype == null) return profile(SwarmAgentArchetype.ASSAULT);
+        if (archetype == null) return ASSAULT;
         return switch (archetype) {
-            case FLANKER ->
-                // Spiders tolerate wider local detours but retain a short
-                // memory, allowing native climbing/navigation to try again soon.
-                    new Profile(1.25, 1.30, 0.90, 2, 100);
-            case RANGED_SUPPORT ->
-                // Cautious locomotion spacing; no changes to ranged attack behavior.
-                    new Profile(1.10, 1.10, 1.15, 2, 160);
-            case BREACHER ->
-                // Creepers prefer fewer route changes and longer failed-route memory.
-                    new Profile(0.85, 0.85, 1.10, 3, 200);
-            case ASSAULT ->
-                    new Profile(1.0, 1.0, 1.0, 2, 140);
+            case FLANKER -> FLANKER;
+            case RANGED_SUPPORT -> RANGED_SUPPORT;
+            case BREACHER -> BREACHER;
+            case ASSAULT -> ASSAULT;
         };
     }
 

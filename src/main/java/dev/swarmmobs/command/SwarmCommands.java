@@ -10,6 +10,7 @@ import dev.swarmmobs.agent.SwarmAgentProfiles;
 import dev.swarmmobs.agent.SwarmAgentState;
 import dev.swarmmobs.agent.SwarmPlannerContext;
 import dev.swarmmobs.ai.SwarmAiActiveState;
+import dev.swarmmobs.ai.SwarmAiAutoUpdateService;
 import dev.swarmmobs.ai.SwarmAiShadowService;
 import dev.swarmmobs.ai.SwarmAiShadowState;
 import dev.swarmmobs.ai.ollama.OllamaStrategyProvider;
@@ -21,6 +22,9 @@ import dev.swarmmobs.registry.SwarmNestBlocks;
 import dev.swarmmobs.data.SwarmAttachments;
 import dev.swarmmobs.algorithm.TargetObservation;
 import dev.swarmmobs.debug.SwarmDebugState;
+import dev.swarmmobs.debug.ServerTickSampler;
+import dev.swarmmobs.herd.HerdSocialMemory;
+import dev.swarmmobs.herd.HerdAlertMemory;
 import dev.swarmmobs.network.SwarmControlNetwork;
 import dev.swarmmobs.experiment.SwarmExperimentManager;
 import dev.swarmmobs.experiment.SwarmExperimentMetrics;
@@ -216,20 +220,59 @@ public final class SwarmCommands {
                                 .executes(context -> setAiActiveEnabled(context.getSource(), false)))
                         .then(Commands.literal("status")
                                 .executes(context -> aiActiveStatus(context.getSource())))
+                        .then(Commands.literal("auto")
+                                .then(Commands.literal("on")
+                                        .executes(context -> setAiAutoUpdateEnabled(context.getSource(), true)))
+                                .then(Commands.literal("off")
+                                        .executes(context -> setAiAutoUpdateEnabled(context.getSource(), false)))
+                                .then(Commands.literal("status")
+                                        .executes(context -> aiActiveStatus(context.getSource()))))
+                        .then(Commands.literal("interval")
+                                .then(Commands.argument("ticks", IntegerArgumentType.integer(100, 2400))
+                                        .executes(context -> setAiAutoUpdateInterval(
+                                                context.getSource(),
+                                                IntegerArgumentType.getInteger(context, "ticks")
+                                        ))))
                         .then(Commands.literal("apply")
                                 .executes(context -> runAiActive(context.getSource()))));
 
+        root.then(Commands.literal("performance")
+                .requires(source -> source.hasPermission(2))
+                .then(Commands.literal("start").executes(context ->
+                        performance(context.getSource(), "start")))
+                .then(Commands.literal("stop").executes(context ->
+                        performance(context.getSource(), "stop")))
+                .then(Commands.literal("status").executes(context ->
+                        performance(context.getSource(), "status")))
+                .then(Commands.literal("herd").executes(context ->
+                        performance(context.getSource(), "herd"))));
         root.then(experiment);
         root.then(ai);
         root.then(debug);
         dispatcher.register(root);
     }
 
+    private static int performance(CommandSourceStack source, String action) {
+        var server = source.getServer();
+        if ("start".equals(action)) {
+            ServerTickSampler.start(server);
+        } else if ("stop".equals(action)) {
+            ServerTickSampler.stop(server);
+        }
+        String report = "herd".equals(action)
+                ? HerdSocialMemory.report(source.getLevel()) + " " + HerdAlertMemory.report(source.getLevel())
+                : ServerTickSampler.report(server);
+        source.sendSuccess(() -> Component.literal(report), false);
+        return 1;
+    }
+
     private static int setAiEnabled(CommandSourceStack source, boolean enabled) {
         SwarmConfig.EXTERNAL_AI_ENABLED.set(enabled);
         if (!enabled) {
             SwarmConfig.EXTERNAL_AI_ACTIVE_ENABLED.set(false);
+            SwarmConfig.EXTERNAL_AI_AUTO_UPDATE_ENABLED.set(false);
             SwarmAiActiveState.clear();
+            SwarmAiAutoUpdateService.resetSchedule();
         }
         source.sendSuccess(
                 () -> Component.literal(
@@ -250,7 +293,9 @@ public final class SwarmCommands {
         if (enabled) {
             SwarmConfig.EXTERNAL_AI_ENABLED.set(true);
         } else {
+            SwarmConfig.EXTERNAL_AI_AUTO_UPDATE_ENABLED.set(false);
             SwarmAiActiveState.clear();
+            SwarmAiAutoUpdateService.resetSchedule();
         }
 
         source.sendSuccess(
@@ -267,13 +312,56 @@ public final class SwarmCommands {
         return 1;
     }
 
+    private static int setAiAutoUpdateEnabled(CommandSourceStack source, boolean enabled) {
+        if (enabled && (!SwarmConfig.ENABLED.get()
+                || !SwarmConfig.EXTERNAL_AI_ENABLED.get()
+                || !SwarmConfig.EXTERNAL_AI_ACTIVE_ENABLED.get())) {
+            source.sendFailure(Component.literal(
+                    "Automatic AI updates require the Swarm master, AI provider, and active strategy to be ON."
+            ));
+            return 0;
+        }
+
+        SwarmConfig.EXTERNAL_AI_AUTO_UPDATE_ENABLED.set(enabled);
+        SwarmAiAutoUpdateService.resetSchedule();
+        source.sendSuccess(
+                () -> Component.literal(
+                        "Swarm AI automatic strategy updates: " + (enabled ? "ON" : "OFF")
+                                + (enabled
+                                ? ". Refresh interval=" + SwarmConfig.EXTERNAL_AI_AUTO_UPDATE_INTERVAL_TICKS.get()
+                                        + " ticks; only one asynchronous request may be in flight."
+                                : ". Existing bounded strategy expires normally; no new AI requests will be scheduled.")
+                ),
+                true
+        );
+        SwarmConfig.SPEC.save();
+        return 1;
+    }
+
+    private static int setAiAutoUpdateInterval(CommandSourceStack source, int ticks) {
+        SwarmConfig.EXTERNAL_AI_AUTO_UPDATE_INTERVAL_TICKS.set(ticks);
+        SwarmAiAutoUpdateService.resetSchedule();
+        source.sendSuccess(
+                () -> Component.literal(
+                        "Swarm AI automatic refresh interval=" + ticks
+                                + " ticks (" + String.format(java.util.Locale.ROOT, "%.1f", ticks / 20.0)
+                                + " seconds)."
+                ),
+                true
+        );
+        SwarmConfig.SPEC.save();
+        return 1;
+    }
+
     private static int aiActiveStatus(CommandSourceStack source) {
-        var active = SwarmAiActiveState.snapshot(source.getLevel().getGameTime());
+        var active = SwarmAiActiveState.snapshot(source.getLevel().dimension().location().toString(), source.getLevel().getGameTime());
         source.sendSuccess(
                 () -> Component.literal(String.format(
                         java.util.Locale.ROOT,
-                        "AI active: enabled=%s, active=%s, mode=%s, provider=%s, formation=%.2f, separation=%.2f, cohesion=%.2f, searchRadius=%.2f, expiresTick=%d, pendingMode=%s, pendingEligibleTick=%d",
+                        "AI active: enabled=%s, autoUpdate=%s, intervalTicks=%d, active=%s, mode=%s, provider=%s, formation=%.2f, separation=%.2f, cohesion=%.2f, searchRadius=%.2f, expiresTick=%d, pendingMode=%s, pendingEligibleTick=%d",
                         SwarmConfig.EXTERNAL_AI_ACTIVE_ENABLED.get(),
+                        SwarmConfig.EXTERNAL_AI_AUTO_UPDATE_ENABLED.get(),
+                        SwarmConfig.EXTERNAL_AI_AUTO_UPDATE_INTERVAL_TICKS.get(),
                         active.active(),
                         active.decision().mode(),
                         active.decision().providerId(),
@@ -356,7 +444,7 @@ public final class SwarmCommands {
 
     private static int aiStatus(CommandSourceStack source) {
         var shadow = SwarmAiShadowState.snapshot();
-        var active = SwarmAiActiveState.snapshot(source.getLevel().getGameTime());
+        var active = SwarmAiActiveState.snapshot(source.getLevel().dimension().location().toString(), source.getLevel().getGameTime());
         source.sendSuccess(
                 () -> Component.literal(
                         "AI shadow: enabled=" + SwarmConfig.EXTERNAL_AI_ENABLED.get()
@@ -372,6 +460,8 @@ public final class SwarmCommands {
                                 + ", errors=" + shadow.errorCount()
                                 + ", rationale=" + shadow.lastDecision().rationale()
                                 + ", activeEnabled=" + SwarmConfig.EXTERNAL_AI_ACTIVE_ENABLED.get()
+                                + ", autoUpdate=" + SwarmConfig.EXTERNAL_AI_AUTO_UPDATE_ENABLED.get()
+                                + ", autoIntervalTicks=" + SwarmConfig.EXTERNAL_AI_AUTO_UPDATE_INTERVAL_TICKS.get()
                                 + ", active=" + active.active()
                                 + ", activeMode=" + active.decision().mode()
                                 + ", activeExpiresTick=" + active.expiresTick()
@@ -562,6 +652,10 @@ public final class SwarmCommands {
                                 + ", formationRadius=" + SwarmConfig.FORMATION_RADIUS.get()
                                 + ", formationSlotHysteresisTicks=" + SwarmConfig.FORMATION_SLOT_HYSTERESIS_TICKS.get()
                                 + ", roleHysteresisTicks=" + SwarmConfig.ROLE_HYSTERESIS_TICKS.get()
+                                + ", tacticalPatternHysteresisTicks=" + SwarmConfig.TACTICAL_PATTERN_HYSTERESIS_TICKS.get()
+                                + ", zombieColonyEngineeringEnabled=" + SwarmConfig.ZOMBIE_COLONY_ENGINEERING_ENABLED.get()
+                                + ", zombieEngineeringEnabled=" + SwarmConfig.ZOMBIE_ENGINEERING_ENABLED.get()
+                                + ", spiderTerrainAdaptationEnabled=" + SwarmConfig.SPIDER_TERRAIN_ADAPTATION_ENABLED.get()
                                 + ", divisionOfLaborEnabled=" + SwarmConfig.DIVISION_OF_LABOR_ENABLED.get()
                                 + ", specializationMinHoldTicks=" + SwarmConfig.SPECIALIZATION_MIN_HOLD_TICKS.get()
                                 + ", specializationExperienceGain=" + SwarmConfig.SPECIALIZATION_EXPERIENCE_GAIN.get()
@@ -1226,7 +1320,8 @@ public final class SwarmCommands {
         SwarmConfig.NAV_OBSTACLE_AVOIDANCE_ENABLED.set(true);
         SwarmConfig.NAV_WALKABILITY_ENABLED.set(true);
         SwarmConfig.NAV_PATH_EVIDENCE_ENABLED.set(true);
-        SwarmConfig.ZOMBIE_ENGINEERING_ENABLED.set(true);
+        SwarmConfig.ZOMBIE_COLONY_ENGINEERING_ENABLED.set(enabled);
+        SwarmConfig.ZOMBIE_ENGINEERING_ENABLED.set(enabled);
         SwarmConfig.ZOMBIE_ENGINEERING_PATH_EVIDENCE_ENABLED.set(true);
         SwarmConfig.NEST_CONSTRUCTION_ENABLED.set(enabled);
         SwarmConfig.NEST_LIFECYCLE_ENABLED.set(enabled);
@@ -1236,10 +1331,11 @@ public final class SwarmCommands {
         SwarmConfig.NEST_CROP_REPLANT_ENABLED.set(enabled);
         SwarmConfig.NEST_ANIMAL_HUNT_ENABLED.set(enabled);
         SwarmConfig.NEST_VISIBLE_EXPANSION_ENABLED.set(enabled);
-        SwarmConfig.NEST_ADAPTIVE_STOCK_ENABLED.set(true);
-        SwarmConfig.NEST_ADAPTIVE_RECRUITMENT.set(true);
-        SwarmConfig.NEST_PHEROMONES_ENABLED.set(true);
-        SwarmConfig.NEST_PHEROMONE_EXPLORATION_ENABLED.set(true);
+        SwarmConfig.NEST_CONNECTED_CORE_GROWTH_ENABLED.set(enabled);
+        SwarmConfig.NEST_ADAPTIVE_STOCK_ENABLED.set(enabled);
+        SwarmConfig.NEST_ADAPTIVE_RECRUITMENT.set(enabled);
+        SwarmConfig.NEST_PHEROMONES_ENABLED.set(enabled);
+        SwarmConfig.NEST_PHEROMONE_EXPLORATION_ENABLED.set(enabled);
 
         if (enabled) {
             // Use bounded shorter surveys for observable test-world activity.
@@ -1272,6 +1368,8 @@ public final class SwarmCommands {
         boolean spawning = source.getLevel().getGameRules().getBoolean(GameRules.RULE_DOMOBSPAWNING);
         source.sendSuccess(() -> Component.literal(
                 "Playtest: swarm=" + SwarmConfig.ENABLED.get()
+                + ", zombieColonyEngineering=" + SwarmConfig.ZOMBIE_COLONY_ENGINEERING_ENABLED.get()
+                + ", zombieEngineering=" + SwarmConfig.ZOMBIE_ENGINEERING_ENABLED.get()
                 + ", founding=" + SwarmConfig.NEST_CONSTRUCTION_ENABLED.get()
                 + ", lifecycle=" + SwarmConfig.NEST_LIFECYCLE_ENABLED.get()
                 + ", hauling=" + SwarmConfig.NEST_HAULING_ENABLED.get()
