@@ -1,57 +1,171 @@
 package dev.swarmmobs.playerhunter;
 
 import org.junit.jupiter.api.Test;
+
 import static org.junit.jupiter.api.Assertions.*;
 
 final class PlayerHunterTacticsPolicyTest {
     @Test
-    void axeCountersShieldAndHunterCanRaiseItsOwnShield() {
-        var d = PlayerHunterTacticsPolicy.choose(c(3,1,true,true,false,false,false,false,false,false,false,true,true,true,true,true,false,false,false,false,false,false,true));
-        assertEquals(PlayerHunterTacticsPolicy.Weapon.AXE,d.weapon());
-        assertEquals(PlayerHunterTacticsPolicy.Form.CROUCHED,d.form());
-        assertTrue(d.raiseShield());
-        assertTrue(d.rallyAllies());
+    void axeCountersBlockingPlayerAndHunterCanRaiseItsOwnShield() {
+        var context = context(3.0, 1.0,
+                true, true, false, false, false,
+                false, false, false, false, true,
+                true, true, false, true, false, false, false,
+                false, false, false);
+        var threat = new PlayerHunterTacticsPolicy.Threat(
+                true, false, false, false, false, false, false, false);
+
+        var decision = PlayerHunterTacticsPolicy.choose(context, threat);
+        assertEquals(PlayerHunterTacticsPolicy.Weapon.AXE, decision.weapon());
+        assertEquals(PlayerHunterTacticsPolicy.Form.CROUCHED, decision.form());
+        assertTrue(decision.raiseShield());
+        assertTrue(decision.rallyAllies());
     }
+
     @Test
-    void bowAtRangeAndShieldWhenClosingAgainstRangedPlayer() {
-        var far = PlayerHunterTacticsPolicy.choose(c(12,1,false,true,true,false,false,false,false,false,false,true,true,true,true,true,false,true,false,false,false,false,false));
-        var close = PlayerHunterTacticsPolicy.choose(c(6,1,false,true,true,false,false,false,false,false,false,true,true,true,true,true,false,false,false,false,false,false,false));
-        assertEquals(PlayerHunterTacticsPolicy.Weapon.BOW,far.weapon());
-        assertFalse(far.raiseShield());
-        assertTrue(close.raiseShield());
+    void switchesToBowAgainstRetreatingOrStrafingTargetsAtMidRange() {
+        var context = context(6.5, 1.0,
+                false, true, false, false, false,
+                false, false, false, false, true,
+                true, true, true, false, false, false, false,
+                false, false, false);
+
+        var retreating = PlayerHunterTacticsPolicy.choose(context,
+                new PlayerHunterTacticsPolicy.Threat(
+                        false, true, false, false, false, false, false, false));
+        var strafing = PlayerHunterTacticsPolicy.choose(context,
+                new PlayerHunterTacticsPolicy.Threat(
+                        false, false, true, false, false, false, false, false));
+
+        assertEquals(PlayerHunterTacticsPolicy.Weapon.BOW, retreating.weapon());
+        assertEquals(PlayerHunterTacticsPolicy.Weapon.BOW, strafing.weapon());
     }
+
+    @Test
+    void doesNotWasteShieldAgainstAnUnfocusedRangedPlayer() {
+        var context = context(6.0, 1.0,
+                false, true, true, false, false,
+                false, false, false, false, true,
+                true, true, false, true, false, false, false,
+                false, false, false);
+
+        var notAiming = PlayerHunterTacticsPolicy.choose(context,
+                new PlayerHunterTacticsPolicy.Threat(
+                        false, false, false, false, false, false, true, false));
+        var aiming = PlayerHunterTacticsPolicy.choose(context,
+                new PlayerHunterTacticsPolicy.Threat(
+                        false, false, false, false, true, false, true, false));
+
+        assertFalse(notAiming.raiseShield());
+        assertTrue(aiming.raiseShield());
+    }
+
+    @Test
+    void sprintingMeleeThreatTriggersShield() {
+        var context = context(4.5, 1.0,
+                false, true, false, false, false,
+                false, false, false, false, true,
+                true, false, false, true, false, false, false,
+                false, false, false);
+        var threat = new PlayerHunterTacticsPolicy.Threat(
+                true, false, false, false, false, false, false, false);
+
+        assertTrue(PlayerHunterTacticsPolicy.choose(context, threat).raiseShield());
+    }
+
     @Test
     void choosesCrawlFormForLowClearance() {
-        var d = PlayerHunterTacticsPolicy.choose(c(5,1,false,false,false,false,false,true,false,false,false,true,true,true,false,false,false,false,false,false,false,false,false));
-        assertEquals(PlayerHunterTacticsPolicy.Form.CRAWLING,d.form());
+        var context = context(5.0, 1.0,
+                false, false, false, false, false,
+                true, false, false, false, true,
+                true, true, false, false, false, false, false,
+                false, false, false);
+
+        assertEquals(PlayerHunterTacticsPolicy.Form.CRAWLING,
+                PlayerHunterTacticsPolicy.choose(context).form());
     }
+
     @Test
     void waterBucketHasPriorityDuringFireOrFallEmergency() {
-        var d = PlayerHunterTacticsPolicy.choose(c(4,.2,false,false,false,false,false,false,false,true,true,true,true,true,false,false,true,true,true,true,true,true,false));
-        assertEquals(PlayerHunterTacticsPolicy.Utility.WATER_BUCKET,d.utility());
+        var context = context(4.0, 0.2,
+                false, false, false, false, false,
+                false, false, true, true, true,
+                true, true, false, false, true, true, true,
+                true, true, false);
+
+        assertEquals(PlayerHunterTacticsPolicy.Utility.WATER_BUCKET,
+                PlayerHunterTacticsPolicy.choose(context).utility());
     }
+
     @Test
     void healingPrecedesOffensiveUtilitiesAtLowHealth() {
-        var d = PlayerHunterTacticsPolicy.choose(c(7,.2,false,true,false,false,false,false,false,false,false,true,true,true,true,true,true,true,true,true,true,true,false));
-        assertEquals(PlayerHunterTacticsPolicy.Utility.HEALING_POTION,d.utility());
+        var context = context(7.0, 0.2,
+                false, true, false, false, false,
+                false, false, false, false, true,
+                true, true, true, true, true, true, true,
+                false, true, true);
+
+        assertEquals(PlayerHunterTacticsPolicy.Utility.HEALING_POTION,
+                PlayerHunterTacticsPolicy.choose(context).utility());
     }
+
     @Test
-    void pearlAndContainedLavaHaveDifferentTacticalGates() {
-        var pearl = PlayerHunterTacticsPolicy.choose(c(10,1,false,false,false,true,false,false,false,false,false,true,true,true,true,false,false,true,true,true,true,true,true));
-        var lava = PlayerHunterTacticsPolicy.choose(c(3,1,false,false,false,false,false,false,false,false,false,true,true,true,false,false,false,false,false,false,true,true,true));
-        assertEquals(PlayerHunterTacticsPolicy.Utility.ENDER_PEARL,pearl.utility());
-        assertEquals(PlayerHunterTacticsPolicy.Utility.LAVA_BUCKET,lava.utility());
+    void retreatingTargetCanTriggerPearlFlank() {
+        var context = context(10.0, 1.0,
+                false, false, false, false, false,
+                false, false, false, false, true,
+                false, false, true, false, false, false, true,
+                false, false, false);
+        var threat = new PlayerHunterTacticsPolicy.Threat(
+                false, true, false, false, false, false, false, false);
+
+        assertEquals(PlayerHunterTacticsPolicy.Utility.ENDER_PEARL,
+                PlayerHunterTacticsPolicy.choose(context, threat).utility());
     }
-    private static PlayerHunterTacticsPolicy.Context c(
-            double distance,double health,boolean targetBlocking,boolean targetArmed,boolean targetRanged,
-            boolean targetHighGround,boolean inWater,boolean lowClearance,boolean narrowPassage,
-            boolean burning,boolean fallDanger,boolean lineOfSight,boolean hasSword,boolean hasAxe,
-            boolean hasBow,boolean hasShield,boolean hasHealingPotion,boolean hasSplashPotion,
-            boolean hasEnderPearl,boolean hasWaterBucket,boolean hasLavaBucket,boolean safeLavaTrap,
-            boolean groupLeader) {
-        return new PlayerHunterTacticsPolicy.Context(distance,health,targetBlocking,targetArmed,targetRanged,
-                targetHighGround,inWater,lowClearance,narrowPassage,burning,fallDanger,lineOfSight,
-                hasSword,hasAxe,hasBow,hasShield,hasHealingPotion,hasSplashPotion,hasEnderPearl,
-                hasWaterBucket,hasLavaBucket,safeLavaTrap,groupLeader);
+
+    @Test
+    void lavaIsNeverChosenWhenTargetIsInWater() {
+        var context = context(3.0, 1.0,
+                false, false, false, false, false,
+                false, false, false, false, true,
+                false, false, false, false, false, false, false,
+                false, true, true);
+        var threat = new PlayerHunterTacticsPolicy.Threat(
+                false, false, false, false, false, false, false, true);
+
+        assertNotEquals(PlayerHunterTacticsPolicy.Utility.LAVA_BUCKET,
+                PlayerHunterTacticsPolicy.choose(context, threat).utility());
+    }
+
+    private static PlayerHunterTacticsPolicy.Context context(
+            double distance,
+            double health,
+            boolean targetBlocking,
+            boolean targetArmed,
+            boolean targetRanged,
+            boolean targetHighGround,
+            boolean inWater,
+            boolean lowClearance,
+            boolean narrowPassage,
+            boolean burning,
+            boolean fallDanger,
+            boolean lineOfSight,
+            boolean hasSword,
+            boolean hasAxe,
+            boolean hasBow,
+            boolean hasShield,
+            boolean hasHealingPotion,
+            boolean hasSplashPotion,
+            boolean hasEnderPearl,
+            boolean hasWaterBucket,
+            boolean hasLavaBucket,
+            boolean safeLavaTrap
+    ) {
+        return new PlayerHunterTacticsPolicy.Context(
+                distance, health, targetBlocking, targetArmed, targetRanged,
+                targetHighGround, inWater, lowClearance, narrowPassage,
+                burning, fallDanger, lineOfSight, hasSword, hasAxe, hasBow,
+                hasShield, hasHealingPotion, hasSplashPotion, hasEnderPearl,
+                hasWaterBucket, hasLavaBucket, safeLavaTrap, true);
     }
 }

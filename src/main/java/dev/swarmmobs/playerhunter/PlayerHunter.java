@@ -5,6 +5,7 @@ import dev.swarmmobs.playerhunter.PlayerHunterTacticsPolicy.Decision;
 import dev.swarmmobs.playerhunter.PlayerHunterTacticsPolicy.Form;
 import dev.swarmmobs.playerhunter.PlayerHunterTacticsPolicy.Utility;
 import dev.swarmmobs.playerhunter.PlayerHunterTacticsPolicy.Weapon;
+import dev.swarmmobs.playerhunter.PlayerHunterTacticsPolicy.Threat;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
@@ -450,6 +451,7 @@ public final class PlayerHunter extends Zombie implements RangedAttackMob {
     }
 
     private void useLavaBucketTrap(Player target) {
+        if (temporaryLavaPos != null) return;
         BlockPos trap = target.blockPosition();
         if (!isSafeLavaTrapCell(trap) || !level().getBlockState(trap).isAir()) return;
         ItemStack lavaBucket = takeItem(Items.LAVA_BUCKET);
