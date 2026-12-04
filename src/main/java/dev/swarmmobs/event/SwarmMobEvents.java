@@ -15,6 +15,7 @@ import dev.swarmmobs.algorithm.SwarmLocalRoleCoveragePolicy;
 import dev.swarmmobs.algorithm.SwarmCombatPlanner;
 import dev.swarmmobs.algorithm.SwarmAdaptiveTacticsPolicy;
 import dev.swarmmobs.algorithm.SwarmTacticalHysteresisPolicy;
+import dev.swarmmobs.algorithm.SwarmBattlePhasePolicy;
 import dev.swarmmobs.algorithm.SwarmPackDecongestionPolicy;
 import dev.swarmmobs.algorithm.SwarmCrowdWaypointWorldPolicy;
 import dev.swarmmobs.algorithm.SwarmCombatBusyPolicy;
@@ -402,6 +403,15 @@ public final class SwarmMobEvents {
                         composition, tacticalNeighbors.size() + 1, searchMode,
                         confidence, SwarmConfig.DIVISION_OF_LABOR_ENABLED.get());
 
+        SwarmBattlePhasePolicy.Phase candidateBattlePhase = SwarmBattlePhasePolicy.candidate(
+                state.engagementMode(), tacticalDoctrine, searchMode);
+        var battlePhaseResult = SwarmBattlePhasePolicy.update(
+                state.battlePhaseState(), candidateBattlePhase, gameTick,
+                SwarmConfig.TACTICAL_PATTERN_HYSTERESIS_TICKS.get());
+        state.setBattlePhaseState(battlePhaseResult.state());
+        SwarmBattlePhasePolicy.Phase battlePhase = battlePhaseResult.phase() == null
+                ? candidateBattlePhase : battlePhaseResult.phase();
+
         if (SwarmConfig.DIVISION_OF_LABOR_ENABLED.get()) {
             if (!zombieColonyEngineeringEnabled
                     && (state.currentTask() == SwarmTaskType.ENGINEERING
@@ -764,8 +774,8 @@ public final class SwarmMobEvents {
                 effectiveFormationRadius *= SwarmSpecializationRolePolicy
                         .formationRadiusMultiplier(state.specialization());
             }
-            effectiveFormationRadius *= SwarmTacticalDoctrinePolicy
-                    .formationRadiusMultiplier(tacticalDoctrine, profile.archetype());
+            effectiveFormationRadius *= SwarmBattlePhasePolicy
+                    .formationRadiusMultiplier(battlePhase, profile.archetype());
             switch (profile.archetype()) {
                 case ASSAULT -> effectiveFormationRadius *=
                         zombieTactics.formationRadiusMultiplier();
@@ -800,7 +810,8 @@ public final class SwarmMobEvents {
                 case BREACHER -> creeperTactics.mode().name();
             };
             state.setTacticalPattern(tacticalFrame.pattern().name() + "_"
-                    + combinedOperation.operation().name() + "_" + speciesTactic);
+                    + combinedOperation.operation().name() + "_" + speciesTactic
+                    + "_PHASE_" + battlePhase.name());
 
             SwarmCombatPlanner.Plan plan = SwarmCombatPlanner.planForRoleWithMotion(
                     tacticalRole,

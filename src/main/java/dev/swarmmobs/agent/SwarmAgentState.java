@@ -5,6 +5,7 @@ import dev.swarmmobs.algorithm.TargetObservation;
 import dev.swarmmobs.algorithm.SwarmEngagementPolicy;
 import dev.swarmmobs.algorithm.SwarmSupportPositionPolicy;
 import dev.swarmmobs.algorithm.SwarmTacticalHysteresisPolicy;
+import dev.swarmmobs.algorithm.SwarmBattlePhasePolicy;
 import dev.swarmmobs.algorithm.SwarmGameHandoffTimeoutPolicy;
 import dev.swarmmobs.algorithm.SwarmFailedWaypointMemory;
 import dev.swarmmobs.algorithm.SwarmWaypointExecution;
@@ -51,6 +52,8 @@ public final class SwarmAgentState {
     private String tacticalPattern = "STANDARD";
     private SwarmTacticalHysteresisPolicy.State tacticalHysteresisState =
             SwarmTacticalHysteresisPolicy.State.empty();
+    private SwarmBattlePhasePolicy.State battlePhaseState =
+            SwarmBattlePhasePolicy.State.empty();
     private boolean searchRallyActive;
     private long searchRallyEpisodes;
     // Updated by local same-target sightings, consulted by vanilla bow handoff.
@@ -206,6 +209,7 @@ public final class SwarmAgentState {
         resetSupportPositionState();
         tacticalPattern = "STANDARD";
         tacticalHysteresisState = SwarmTacticalHysteresisPolicy.State.empty();
+        battlePhaseState = SwarmBattlePhasePolicy.State.empty();
         searchRallyActive = false;
         coveringVacantFlank = false;
         bowLaneClear = true;
@@ -383,6 +387,14 @@ public final class SwarmAgentState {
     public void setTacticalHysteresisState(SwarmTacticalHysteresisPolicy.State state) {
         tacticalHysteresisState = state == null
                 ? SwarmTacticalHysteresisPolicy.State.empty() : state;
+    }
+
+    public SwarmBattlePhasePolicy.State battlePhaseState() {
+        return battlePhaseState;
+    }
+
+    public void setBattlePhaseState(SwarmBattlePhasePolicy.State state) {
+        battlePhaseState = state == null ? SwarmBattlePhasePolicy.State.empty() : state;
     }
 
     /** Snapshot from the last local combat plan; not a raycast every tick. */

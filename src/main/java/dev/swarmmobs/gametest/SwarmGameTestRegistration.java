@@ -8,6 +8,7 @@ public final class SwarmGameTestRegistration {
         if (Boolean.getBoolean("swarmmobs.gametest.focused")) {
             event.register(SwarmCooperationGameTests.class);
             event.register(SwarmMovementScaleGameTests.class);
+            event.register(SwarmAiDimensionGameTests.class);
             return;
         }
         event.register(SwarmRuntimeGameTests.class);
