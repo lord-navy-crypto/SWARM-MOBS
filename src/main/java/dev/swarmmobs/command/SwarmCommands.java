@@ -444,7 +444,7 @@ public final class SwarmCommands {
 
     private static int aiStatus(CommandSourceStack source) {
         var shadow = SwarmAiShadowState.snapshot();
-        var active = SwarmAiActiveState.snapshot(source.getLevel().getGameTime());
+        var active = SwarmAiActiveState.snapshot(source.getLevel().dimension().location().toString(), source.getLevel().getGameTime());
         source.sendSuccess(
                 () -> Component.literal(
                         "AI shadow: enabled=" + SwarmConfig.EXTERNAL_AI_ENABLED.get()

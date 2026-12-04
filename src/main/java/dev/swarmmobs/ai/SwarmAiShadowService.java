@@ -40,13 +40,13 @@ public final class SwarmAiShadowService {
             return CompletableFuture.completedFuture(fallback);
         }
 
-        OptionalLong requestGeneration = REQUEST_GATE.tryBegin();
-        if (requestGeneration.isEmpty()) {
+        OptionalLong requestToken = REQUEST_GATE.tryBegin();
+        if (requestToken.isEmpty()) {
             return CompletableFuture.failedFuture(
                     new IllegalStateException("A shadow AI request is already in flight.")
             );
         }
-        long generation = requestGeneration.getAsLong();
+        long generation = requestToken.getAsLong();
 
         long sequence = SwarmAiShadowState.begin(level.getGameTime());
         long startedNanos = System.nanoTime();

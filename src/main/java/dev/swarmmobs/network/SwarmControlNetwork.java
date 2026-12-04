@@ -845,7 +845,7 @@ public final class SwarmControlNetwork {
         var colonyModel = colony.science();
         var ai = SwarmAiShadowState.snapshot();
         var decision = ai.lastDecision();
-        var activeAi = SwarmAiActiveState.snapshot(level.getGameTime());
+        var activeAi = SwarmAiActiveState.snapshot(level.dimension().location().toString(), level.getGameTime());
         boolean masterEnabled = SwarmConfig.ENABLED.get();
         boolean exposeDynamicAssignments =
                 SwarmControlEffectiveStatePolicy.exposeDynamicAssignments(
