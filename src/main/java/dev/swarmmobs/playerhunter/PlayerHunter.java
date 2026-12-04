@@ -116,9 +116,7 @@ public final class PlayerHunter extends Zombie implements RangedAttackMob {
         boolean firstInSpawnPack = groupData == null;
         SpawnGroupData result = super.finalizeSpawn(level, difficulty, reason, groupData);
         groupLeader = firstInSpawnPack;
-        if (reason != MobSpawnType.LOAD) {
-            initializeCombatLoadout();
-        }
+        initializeCombatLoadout();
         return result;
     }
 
@@ -548,7 +546,6 @@ public final class PlayerHunter extends Zombie implements RangedAttackMob {
             if (!storeItem(one)) continue;
             ground.shrink(1);
             itemEntity.setItem(ground);
-            itemEntity.take(this, 1);
             if (ground.isEmpty()) itemEntity.discard();
         }
     }
@@ -639,7 +636,7 @@ public final class PlayerHunter extends Zombie implements RangedAttackMob {
     }
 
     @Override
-    protected void addAdditionalSaveData(CompoundTag tag) {
+    public void addAdditionalSaveData(CompoundTag tag) {
         super.addAdditionalSaveData(tag);
         tag.putInt("PlayerHunterForm", hunterForm.ordinal());
         tag.putBoolean("PlayerHunterLeader", groupLeader);
@@ -658,7 +655,7 @@ public final class PlayerHunter extends Zombie implements RangedAttackMob {
     }
 
     @Override
-    protected void readAdditionalSaveData(CompoundTag tag) {
+    public void readAdditionalSaveData(CompoundTag tag) {
         super.readAdditionalSaveData(tag);
         int form = tag.getInt("PlayerHunterForm");
         Form[] forms = Form.values();
