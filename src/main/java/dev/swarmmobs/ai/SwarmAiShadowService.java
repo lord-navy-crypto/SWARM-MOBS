@@ -4,11 +4,11 @@ import dev.swarmmobs.ai.ollama.OllamaStrategyProvider;
 import dev.swarmmobs.config.SwarmConfig;
 import net.minecraft.server.level.ServerLevel;
 
+import java.util.OptionalLong;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.atomic.AtomicBoolean;
 
 public final class SwarmAiShadowService {
-    private static final AtomicBoolean REQUEST_IN_FLIGHT = new AtomicBoolean(false);
+    private static final SwarmAiRequestGate REQUEST_GATE = new SwarmAiRequestGate();
 
     public static CompletableFuture<SwarmStrategyDecision> request(ServerLevel level) {
         return requestInternal(level, false);
@@ -40,11 +40,13 @@ public final class SwarmAiShadowService {
             return CompletableFuture.completedFuture(fallback);
         }
 
-        if (!REQUEST_IN_FLIGHT.compareAndSet(false, true)) {
+        OptionalLong requestGeneration = REQUEST_GATE.tryBegin();
+        if (requestGeneration.isEmpty()) {
             return CompletableFuture.failedFuture(
                     new IllegalStateException("A shadow AI request is already in flight.")
             );
         }
+        long generation = requestGeneration.getAsLong();
 
         long sequence = SwarmAiShadowState.begin(level.getGameTime());
         long startedNanos = System.nanoTime();
@@ -54,14 +56,22 @@ public final class SwarmAiShadowService {
             SwarmStrategyRequest request = SwarmStrategyRequestFactory.from(level);
             future = OllamaStrategyProvider.INSTANCE.decide(request);
         } catch (RuntimeException exception) {
-            REQUEST_IN_FLIGHT.set(false);
-            SwarmAiShadowState.fail(sequence, exception, 0L);
+            if (REQUEST_GATE.isCurrent(generation)) {
+                SwarmAiShadowState.fail(sequence, exception, 0L);
+            }
+            REQUEST_GATE.finish(generation);
             return CompletableFuture.failedFuture(exception);
         }
 
         future.whenComplete((decision, error) -> {
             long latencyMs = Math.max(0L, (System.nanoTime() - startedNanos) / 1_000_000L);
             Runnable applyResult = () -> {
+                // The integrated or dedicated server may have stopped while
+                // inference was running. Never apply an old world's result
+                // to a newly opened world or let it release a newer request.
+                if (!REQUEST_GATE.isCurrent(generation)) {
+                    return;
+                }
                 try {
                     if (error != null) {
                         SwarmAiShadowState.fail(sequence, error, latencyMs);
@@ -81,16 +91,16 @@ public final class SwarmAiShadowService {
                         }
                     }
                 } finally {
-                    REQUEST_IN_FLIGHT.set(false);
+                    REQUEST_GATE.finish(generation);
                 }
             };
 
             try {
                 level.getServer().execute(applyResult);
             } catch (RuntimeException serverStopping) {
-                // The request may complete after a world/server has shut down.
-                // Never leave the global single-flight guard permanently locked.
-                REQUEST_IN_FLIGHT.set(false);
+                // Reset is also performed by the server lifecycle listener.
+                // Token-aware finish is safe if a newer world already started.
+                REQUEST_GATE.finish(generation);
             }
         });
 
@@ -98,7 +108,12 @@ public final class SwarmAiShadowService {
     }
 
     public static boolean requestInFlight() {
-        return REQUEST_IN_FLIGHT.get();
+        return REQUEST_GATE.isInFlight();
+    }
+
+    public static void reset() {
+        REQUEST_GATE.reset();
+        SwarmAiShadowState.reset();
     }
 
     private SwarmAiShadowService() {}

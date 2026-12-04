@@ -31,6 +31,10 @@ public final class ServerTickSampler {
         }
     }
 
+    public static void clear(MinecraftServer server) {
+        SESSIONS.remove(server);
+    }
+
     public static void onPre(ServerTickEvent.Pre event) {
         Session s = SESSIONS.get(event.getServer());
         if (s == null || !s.active) return;
