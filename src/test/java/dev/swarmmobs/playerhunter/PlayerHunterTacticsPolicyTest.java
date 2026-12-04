@@ -61,6 +61,19 @@ final class PlayerHunterTacticsPolicyTest {
     }
 
     @Test
+    void shieldCarrierIsCounteredBeforeItStartsBlocking() {
+        var context = context(4.0, 1.0,
+                false, true, false, false, false,
+                false, false, false, false, true,
+                true, true, false, false, false, false, false,
+                false, false, false);
+        var threat = new PlayerHunterTacticsPolicy.Threat(
+                false, false, false, false, false, true, false, false);
+
+        assertEquals(PlayerHunterTacticsPolicy.Weapon.AXE,
+                PlayerHunterTacticsPolicy.choose(context, threat).weapon());
+    }
+    @Test
     void sprintingMeleeThreatTriggersShield() {
         var context = context(4.5, 1.0,
                 false, true, false, false, false,

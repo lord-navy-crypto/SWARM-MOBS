@@ -119,7 +119,8 @@ public final class PlayerHunterTacticsPolicy {
             utility = Utility.SPLASH_POTION;
         }
 
-        boolean rangedThreat = threat.usingRangedWeapon() && threat.aimingAtHunter();
+        boolean rangedThreat = (context.targetRanged() || threat.usingRangedWeapon())
+                && threat.aimingAtHunter();
         boolean rushingThreat = threat.sprinting() && distance <= 5.5;
         boolean shieldWindow = distance > 2.6 && distance <= 9.0;
         boolean raiseShield = context.hasShield() && context.targetArmed()

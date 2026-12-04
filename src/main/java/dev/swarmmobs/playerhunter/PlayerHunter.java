@@ -276,7 +276,9 @@ public final class PlayerHunter extends Zombie implements RangedAttackMob {
 
         double distance = distanceTo(target);
         ItemStack targetWeapon = target.getMainHandItem();
-        boolean targetArmed = !targetWeapon.isEmpty();
+        boolean targetHasShield = target.getOffhandItem().is(Items.SHIELD)
+                || target.getMainHandItem().is(Items.SHIELD);
+        boolean targetArmed = !targetWeapon.isEmpty() || targetHasShield;
         boolean targetRanged = targetWeapon.getItem() instanceof BowItem
                 || targetWeapon.getItem() instanceof CrossbowItem
                 || targetWeapon.is(Items.TRIDENT);
@@ -294,8 +296,6 @@ public final class PlayerHunter extends Zombie implements RangedAttackMob {
                 && (activeUse.getItem() instanceof BowItem
                     || activeUse.getItem() instanceof CrossbowItem
                     || activeUse.is(Items.TRIDENT));
-        boolean targetHasShield = target.getOffhandItem().is(Items.SHIELD)
-                || target.getMainHandItem().is(Items.SHIELD);
 
         Threat threat = new Threat(
                 target.isSprinting(),
