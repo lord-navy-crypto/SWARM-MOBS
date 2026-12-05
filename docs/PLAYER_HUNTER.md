@@ -35,9 +35,9 @@
 ## Phase 3: arsenal, survival and tactical positioning
 - Crossbow: interruptible 25-tick charge plus recovery; spends stored arrows,
   uses bounded predictive aim and refuses a shot through an ally's current firing lane.
-  This is a custom single-arrow cadence, not full vanilla crossbow loading or multishot.
+  This was a custom single-arrow cadence, superseded by native loading in Phase 5.
 - Trident is selected for underwater melee; mace for close unshielded combat.
-  No thrown trident, Riptide or custom falling smash yet.
+  Mid-range throwing and descending melee are introduced in Phase 5; no Riptide.
 - Equipment score incorporates wear and a small enchanted-item bonus. Direct
   slot exchanges work even with all 12 slots occupied.
 - Gold apples and held totems extend survival; healing works without a target,
@@ -78,5 +78,5 @@
   expires on lost visibility or target changes, and supplies a bounded retreat
   hysteresis window.
 - Crossbow and descending-strike cooldowns persist across save/load.
-- Additional native-enchantment and descending-mace damage GameTests verify
+- Additional native-enchantment and descending-mace damage GameTests exercise
   the behavior against real item components and living entities, not only policy.
