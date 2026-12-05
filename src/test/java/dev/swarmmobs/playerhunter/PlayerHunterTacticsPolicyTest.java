@@ -150,6 +150,83 @@ final class PlayerHunterTacticsPolicyTest {
                 PlayerHunterTacticsPolicy.choose(context, threat).utility());
     }
 
+    @Test
+    void advancedLoadoutSelectsCrossbowForStationaryDistantTarget() {
+        var c = context(14, 0.9, false, true, false, false, false,
+                false, false, false, false, true,
+                true, true, true, true, false, false, false, false, false, false);
+        var plan = PlayerHunterTacticsPolicy.chooseAdvanced(c,
+                PlayerHunterTacticsPolicy.Threat.neutral(),
+                new PlayerHunterTacticsPolicy.Loadout(true, false, false, false, false));
+        assertEquals(PlayerHunterTacticsPolicy.Weapon.CROSSBOW, plan.decision().weapon());
+    }
+
+    @Test
+    void bowRemainsPreferredAgainstEvasiveOpponent() {
+        var c = context(12, 0.9, false, true, false, false, false,
+                false, false, false, false, true,
+                true, true, true, true, false, false, false, false, false, false);
+        var plan = PlayerHunterTacticsPolicy.chooseAdvanced(c,
+                new PlayerHunterTacticsPolicy.Threat(false, true, true, false, false, false, false, false),
+                new PlayerHunterTacticsPolicy.Loadout(true, false, false, false, false));
+        assertEquals(PlayerHunterTacticsPolicy.Weapon.BOW, plan.decision().weapon());
+    }
+
+    @Test
+    void lowHealthUsesAppleTotemAndRetreatRatherThanOffensiveUtility() {
+        var c = context(5, 0.25, false, true, true, false, false,
+                false, false, false, false, true,
+                true, true, false, true, false, true, true, false, true, true);
+        var plan = PlayerHunterTacticsPolicy.chooseAdvanced(c,
+                new PlayerHunterTacticsPolicy.Threat(true, false, false, false, true, false, true, false),
+                new PlayerHunterTacticsPolicy.Loadout(false, false, false, true, true));
+        assertEquals(PlayerHunterTacticsPolicy.Utility.GOLDEN_APPLE, plan.decision().utility());
+        assertEquals(PlayerHunterTacticsPolicy.Maneuver.RETREAT, plan.maneuver());
+        assertTrue(plan.equipTotem());
+        assertFalse(plan.decision().raiseShield());
+    }
+
+    @Test
+    void shieldCounterFlanksButDoesNotReplaceAxeWithMace() {
+        var c = context(3.3, 0.9, true, true, false, false, false,
+                false, false, false, false, true,
+                true, true, true, true, false, false, false, false, false, false);
+        var plan = PlayerHunterTacticsPolicy.chooseAdvanced(c,
+                new PlayerHunterTacticsPolicy.Threat(false, false, false, false, false, true, false, false),
+                new PlayerHunterTacticsPolicy.Loadout(true, true, true, false, false));
+        assertEquals(PlayerHunterTacticsPolicy.Weapon.AXE, plan.decision().weapon());
+        assertEquals(PlayerHunterTacticsPolicy.Maneuver.FLANK, plan.maneuver());
+    }
+
+    @Test
+    void invisibleOpponentCannotTriggerShieldFlankOrOffensiveUtility() {
+        var c = context(5, 0.9, true, true, true, true, false,
+                false, false, false, false, false,
+                true, true, true, true, false, true, true, false, true, true);
+        var plan = PlayerHunterTacticsPolicy.chooseAdvanced(c,
+                new PlayerHunterTacticsPolicy.Threat(true, true, true, true, true, true, true, false),
+                new PlayerHunterTacticsPolicy.Loadout(true, true, true, false, false));
+        assertEquals(PlayerHunterTacticsPolicy.Utility.NONE, plan.decision().utility());
+        assertEquals(PlayerHunterTacticsPolicy.Maneuver.PRESS, plan.maneuver());
+        assertEquals(PlayerHunterTacticsPolicy.Weapon.SWORD, plan.decision().weapon());
+        assertFalse(plan.decision().raiseShield());
+    }
+
+    @Test
+    void underwaterHunterUsesTridentAndHealthyCloseHunterUsesMace() {
+        var underwater = context(3, 1, false, true, false, false, true,
+                false, false, false, false, true,
+                true, true, true, true, false, false, false, false, false, false);
+        var land = context(3, 1, false, true, false, false, false,
+                false, false, false, false, true,
+                true, true, true, true, false, false, false, false, false, false);
+        var loadout = new PlayerHunterTacticsPolicy.Loadout(true, true, true, false, false);
+        assertEquals(PlayerHunterTacticsPolicy.Weapon.TRIDENT,
+                PlayerHunterTacticsPolicy.chooseAdvanced(underwater, null, loadout).decision().weapon());
+        assertEquals(PlayerHunterTacticsPolicy.Weapon.MACE,
+                PlayerHunterTacticsPolicy.chooseAdvanced(land, null, loadout).decision().weapon());
+    }
+
     private static PlayerHunterTacticsPolicy.Context context(
             double distance,
             double health,

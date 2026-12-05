@@ -21,13 +21,31 @@
 - Validates healing potions by their potion contents before consuming them.
 - Adds action-specific utility cooldowns to prevent repeated item use attempts.
 - Water-bucket fall rescue searches only a short loaded, supported landing column;
-  it does not reset fall distance unless a water source was actually placed.
+  fall protection now requires actual water contact (Phase 3).
 - Bucket recovery requires a real empty bucket, preventing item creation during
   temporary-fluid cleanup.
 
 ## Safety boundaries
 - Lava is used only in a contained cell and is avoided when the target is in water.
 - Temporary fluid sources are tracked and removed after their short lifetime.
-- No arbitrary block mining, bridging, player inventory crafting, elytra or totems.
+- No arbitrary block mining, bridging, player inventory crafting or elytra.
 - No large-scale stress testing; use compile, focused policy tests and targeted
   runtime GameTests.
+
+## Phase 3: arsenal, survival and tactical positioning
+- Crossbow: interruptible 25-tick charge plus recovery; spends stored arrows,
+  uses bounded predictive aim and refuses a shot through an ally's current firing lane.
+  This is a custom single-arrow cadence, not full vanilla crossbow loading or multishot.
+- Trident is selected for underwater melee; mace for close unshielded combat.
+  No thrown trident, Riptide or custom falling smash yet.
+- Equipment score incorporates wear and a small enchanted-item bonus. Direct
+  slot exchanges work even with all 12 slots occupied.
+- Gold apples and held totems extend survival; healing works without a target,
+  uses a separate cooldown from offensive items, and restores the shield once healthy.
+- Low health triggers brief path-checked retreat; shield users trigger a lateral
+  repositioning attempt. Failed paths fall back to normal navigation.
+- Offensive utilities and rally cues require line of sight. Rally assignments are
+  capped at 12 and do not overwrite living targets; pickup is capped at eight per pass.
+- Fluid placement respects mobGriefing and uses contained, loaded cells only.
+  Water cancels fall damage through actual contact, not remote placement.
+- Added focused policy cases and a runtime full-arsenal/targetless-healing test.
