@@ -15,6 +15,9 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
+import net.minecraft.network.syncher.EntityDataAccessor;
+import net.minecraft.network.syncher.EntityDataSerializers;
+import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.DifficultyInstance;
@@ -76,6 +79,8 @@ public final class PlayerHunter extends Zombie implements RangedAttackMob {
     private static final int PICKUP_INTERVAL_TICKS = 20;
     private static final int COMMAND_INTERVAL_TICKS = 30;
     private static final double COMMAND_RADIUS = 20.0;
+    private static final EntityDataAccessor<Integer> DATA_HUNTER_FORM =
+            SynchedEntityData.defineId(PlayerHunter.class, EntityDataSerializers.INT);
 
     private final SimpleContainer arsenal = new SimpleContainer(ARSENAL_SIZE);
     private Form hunterForm = Form.STANDARD;
@@ -107,6 +112,21 @@ public final class PlayerHunter extends Zombie implements RangedAttackMob {
                 .add(Attributes.ARMOR_TOUGHNESS, 2.0)
                 .add(Attributes.FOLLOW_RANGE, 48.0)
                 .add(Attributes.KNOCKBACK_RESISTANCE, 0.25);
+    }
+
+    @Override
+    protected void defineSynchedData(SynchedEntityData.Builder builder) {
+        super.defineSynchedData(builder);
+        builder.define(DATA_HUNTER_FORM, Form.STANDARD.ordinal());
+    }
+
+    @Override
+    public void onSyncedDataUpdated(EntityDataAccessor<?> key) {
+        super.onSyncedDataUpdated(key);
+        if (DATA_HUNTER_FORM.equals(key) && level().isClientSide) {
+            hunterForm = decodeForm(entityData.get(DATA_HUNTER_FORM));
+            refreshDimensions();
+        }
     }
 
     @Override
@@ -142,11 +162,15 @@ public final class PlayerHunter extends Zombie implements RangedAttackMob {
     public EntityDimensions getDefaultDimensions(Pose pose) {
         Form currentForm = hunterForm;
         if (currentForm == null) return super.getDefaultDimensions(pose);
-        return switch (currentForm) {
+        return dimensionsForForm(currentForm);
+    }
+
+    private EntityDimensions dimensionsForForm(Form form) {
+        return switch (form) {
             case CROUCHED -> EntityDimensions.scalable(0.60F, 1.50F);
             case CRAWLING, SWIMMING -> EntityDimensions.scalable(0.60F, 0.60F);
             case SLIM -> EntityDimensions.scalable(0.38F, 1.80F);
-            case STANDARD -> super.getDefaultDimensions(pose);
+            case STANDARD -> super.getDefaultDimensions(Pose.STANDING);
         };
     }
 
@@ -156,20 +180,29 @@ public final class PlayerHunter extends Zombie implements RangedAttackMob {
      */
     public boolean trySetForm(Form next) {
         if (next == null || next == hunterForm) return true;
-        Form previous = hunterForm;
+        EntityDimensions dimensions = dimensionsForForm(next);
+        double half = dimensions.width() / 2.0;
+        AABB proposed = new AABB(getX() - half, getY(), getZ() - half,
+                getX() + half, getY() + dimensions.height(), getZ() + half);
+        if (!level().noCollision(this, proposed)) return false;
         hunterForm = next;
+        if (!level().isClientSide) entityData.set(DATA_HUNTER_FORM, next.ordinal());
+        applyFormPose(next);
         refreshDimensions();
-        if (!level().noCollision(this)) {
-            hunterForm = previous;
-            refreshDimensions();
-            return false;
-        }
+        return true;
+    }
+
+    private static Form decodeForm(int ordinal) {
+        Form[] forms = Form.values();
+        return ordinal >= 0 && ordinal < forms.length ? forms[ordinal] : Form.STANDARD;
+    }
+
+    private void applyFormPose(Form next) {
         setPose(switch (next) {
             case CROUCHED -> Pose.CROUCHING;
             case CRAWLING, SWIMMING -> Pose.SWIMMING;
             case STANDARD, SLIM -> Pose.STANDING;
         });
-        return true;
     }
 
     public Form getHunterForm() {
@@ -292,7 +325,7 @@ public final class PlayerHunter extends Zombie implements RangedAttackMob {
         }
         boolean usedSurvival = false;
         if (now >= nextSurvivalTick) {
-            if (isOnFire() && temporaryWaterPos == null && hasWeapon(Items.WATER_BUCKET)) {
+            if (isOnFire() && temporaryWaterPos == null && (findItem(Items.WATER_BUCKET) >= 0)) {
                 useWaterBucketDefensively();
                 nextSurvivalTick = now + 12;
                 usedSurvival = true;
@@ -371,9 +404,9 @@ public final class PlayerHunter extends Zombie implements RangedAttackMob {
                 getOffhandItem().is(Items.SHIELD) || hasWeapon(Items.SHIELD),
                 hasHealingPotion(),
                 findSlownessPotion() >= 0,
-                hasWeapon(Items.ENDER_PEARL),
-                mayPlaceFluids() && hasWeapon(Items.WATER_BUCKET),
-                hasWeapon(Items.LAVA_BUCKET),
+                (findItem(Items.ENDER_PEARL) >= 0),
+                mayPlaceFluids() && (findItem(Items.WATER_BUCKET) >= 0),
+                (findItem(Items.LAVA_BUCKET) >= 0),
                 safeLavaTrap,
                 groupLeader
         ), threat, new Loadout(
@@ -569,7 +602,7 @@ public final class PlayerHunter extends Zombie implements RangedAttackMob {
 
     private void throwSplashPotion(Player target) {
         int slot = findSlownessPotion();
-        if (slot < 0 || !hasLineOfSight(target)) return;
+        if (slot < 0 || !hasLineOfSight(target) || allyInFiringLane(target)) return;
         ItemStack potion = arsenal.removeItem(slot, 1);
         if (potion.isEmpty()) return;
         ThrownPotion projectile = new ThrownPotion(level(), this);
@@ -577,8 +610,11 @@ public final class PlayerHunter extends Zombie implements RangedAttackMob {
         Vec3 aim = target.position().subtract(position());
         double horizontal = aim.horizontalDistance();
         projectile.shoot(aim.x, aim.y + horizontal * 0.18, aim.z, 0.78F, 4.0F);
-        level().addFreshEntity(projectile);
-        playSound(SoundEvents.SPLASH_POTION_THROW, 0.8F, 0.95F);
+        if (level().addFreshEntity(projectile)) {
+            playSound(SoundEvents.SPLASH_POTION_THROW, 0.8F, 0.95F);
+        } else {
+            storeItem(potion);
+        }
     }
 
     private void useEnderPearl(Player target) {
@@ -613,7 +649,7 @@ public final class PlayerHunter extends Zombie implements RangedAttackMob {
     private void useWaterBucketForFall() {
         if (!mayPlaceFluids() || temporaryWaterPos != null || level().dimensionType().ultraWarm()
                 || getDeltaMovement().y > -0.35
-                || !hasWeapon(Items.WATER_BUCKET)) {
+                || findItem(Items.WATER_BUCKET) < 0) {
             return;
         }
 
@@ -1000,7 +1036,10 @@ public final class PlayerHunter extends Zombie implements RangedAttackMob {
             }
             getNavigation().stop();
             if (cooldown > 0) return;
-            if (charge == 0 && !isUsingItem()) startUsingItem(InteractionHand.MAIN_HAND);
+            if (!isUsingItem()) {
+                charge = 0;
+                startUsingItem(InteractionHand.MAIN_HAND);
+            }
             if (++charge >= 25) {
                 stopUsingItem();
                 performRangedAttack(target, 3.15F);
@@ -1066,6 +1105,9 @@ public final class PlayerHunter extends Zombie implements RangedAttackMob {
         super.addAdditionalSaveData(tag);
         tag.putInt("PlayerHunterForm", hunterForm.ordinal());
         tag.putBoolean("PlayerHunterLeader", groupLeader);
+        tag.putLong("PlayerHunterSurvivalReady", nextSurvivalTick);
+        tag.putLong("PlayerHunterOffenseReady", nextOffenseTick);
+        tag.putLong("PlayerHunterManeuverReady", nextManeuverTick);
         ListTag items = new ListTag();
         for (int i = 0; i < arsenal.getContainerSize(); i++) {
             ItemStack stack = arsenal.getItem(i);
@@ -1083,9 +1125,13 @@ public final class PlayerHunter extends Zombie implements RangedAttackMob {
     @Override
     public void readAdditionalSaveData(CompoundTag tag) {
         super.readAdditionalSaveData(tag);
-        int form = tag.getInt("PlayerHunterForm");
-        Form[] forms = Form.values();
-        hunterForm = form >= 0 && form < forms.length ? forms[form] : Form.STANDARD;
+        hunterForm = decodeForm(tag.getInt("PlayerHunterForm"));
+        if (!level().isClientSide) entityData.set(DATA_HUNTER_FORM, hunterForm.ordinal());
+        applyFormPose(hunterForm);
+        long now = level().getGameTime();
+        nextSurvivalTick = boundedReadyTime(tag.getLong("PlayerHunterSurvivalReady"), now, 80);
+        nextOffenseTick = boundedReadyTime(tag.getLong("PlayerHunterOffenseReady"), now, 60);
+        nextManeuverTick = boundedReadyTime(tag.getLong("PlayerHunterManeuverReady"), now, 30);
         groupLeader = !tag.contains("PlayerHunterLeader") || tag.getBoolean("PlayerHunterLeader");
         arsenal.clearContent();
         ListTag items = tag.getList("PlayerHunterArsenal", CompoundTag.TAG_COMPOUND);
@@ -1102,6 +1148,10 @@ public final class PlayerHunter extends Zombie implements RangedAttackMob {
         temporaryLavaPos = readTemporaryPosition(tag, "PlayerHunterLava");
         temporaryLavaExpiresAt = tag.getLong("PlayerHunterLavaExpiry");
         refreshDimensions();
+    }
+
+    private static long boundedReadyTime(long stored, long now, int maximumDelay) {
+        return Math.max(now, Math.min(stored, now + maximumDelay));
     }
 
     private void saveTemporaryPosition(CompoundTag tag, String key, BlockPos pos, long expiry) {

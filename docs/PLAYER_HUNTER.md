@@ -49,3 +49,14 @@
 - Fluid placement respects mobGriefing and uses contained, loaded cells only.
   Water cancels fall damage through actual contact, not remote placement.
 - Added focused policy cases and a runtime full-arsenal/targetless-healing test.
+
+## Phase 4: synchronization and persistent invariants
+- Synchronizes the five-form identity through entity data so the client receives
+  the same collision dimensions as the server. Expansion checks the proposed
+  standing-sized bounding box before changing pose or position.
+- Save/load restores pose, arsenal and bounded survival, offense and maneuver
+  cooldowns. Unloading cannot reset cooldowns to bypass item pacing.
+- Failed splash projectile insertion restores the stored potion; firing-lane
+  checks also apply to thrown slowness potions.
+- Additional GameTests cover real crossbow shot resource accounting, pose round-trip, blocked expansion and cooldown
+  persistence.
