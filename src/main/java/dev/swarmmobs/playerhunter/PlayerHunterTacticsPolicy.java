@@ -1,5 +1,7 @@
 package dev.swarmmobs.playerhunter;
 
+import java.util.UUID;
+
 /**
  * Deterministic, bounded combat choices for the Player Hunter.
  *
@@ -11,7 +13,7 @@ public final class PlayerHunterTacticsPolicy {
     public enum Form { STANDARD, CROUCHED, CRAWLING, SLIM, SWIMMING }
     public enum Weapon { SWORD, AXE, BOW, CROSSBOW, TRIDENT, MACE }
     public enum Utility {
-        NONE, WATER_BUCKET, HEALING_POTION, GOLDEN_APPLE, ENDER_PEARL, LAVA_BUCKET, SPLASH_POTION
+        NONE, WATER_BUCKET, HEALING_POTION, GOLDEN_APPLE, ENDER_PEARL, LAVA_BUCKET, SPLASH_POTION, THROW_TRIDENT
     }
 
     public record Context(
@@ -66,7 +68,12 @@ public final class PlayerHunterTacticsPolicy {
 
     public enum Maneuver { PRESS, FLANK, RETREAT }
     public record Loadout(boolean crossbow, boolean trident, boolean mace,
-                          boolean goldenApple, boolean totem) {}
+                          boolean goldenApple, boolean totem, boolean throwableTrident) {
+        public Loadout(boolean crossbow, boolean trident, boolean mace,
+                       boolean goldenApple, boolean totem) {
+            this(crossbow, trident, mace, goldenApple, totem, false);
+        }
+    }
     public record Plan(Decision decision, Maneuver maneuver, boolean equipTotem) {}
 
     /** Higher-order decisions stay separate from the baseline policy. */
@@ -96,6 +103,12 @@ public final class PlayerHunterTacticsPolicy {
         if (loadout.goldenApple() && health <= 0.48
                 && utility != Utility.WATER_BUCKET && utility != Utility.HEALING_POTION) {
             utility = Utility.GOLDEN_APPLE;
+        }
+        if (loadout.throwableTrident() && visible && health > 0.48
+                && distance >= 6.0 && distance <= 16.0
+                && (context.inWater() || (!context.hasBow() && !loadout.crossbow()))
+                && (utility == Utility.NONE || utility == Utility.SPLASH_POTION)) {
+            utility = Utility.THROW_TRIDENT;
         }
         boolean retreat = visible && health <= 0.30 && distance <= 8.0
                 && !context.inWater();
@@ -173,6 +186,59 @@ public final class PlayerHunterTacticsPolicy {
                 && weapon != Weapon.BOW;
 
         return new Decision(form, weapon, utility, raiseShield, context.groupLeader());
+    }
+
+    /**
+     * Bounded per-opponent movement evidence. Debounces transient direction changes,
+     * discards stale or invisible observations, and never shares enemy state across targets.
+     */
+    public static final class EngagementMemory {
+        private UUID target;
+        private long lastSeen = Long.MIN_VALUE;
+        private int retreatEvidence;
+        private int strafeEvidence;
+        private long retreatUntil;
+
+        public Threat observe(UUID id, long tick, boolean visible, Threat raw) {
+            if (id == null || !visible || raw == null) {
+                clear();
+                return Threat.neutral();
+            }
+            if (!id.equals(target) || tick < lastSeen || tick - lastSeen > 24) {
+                clear();
+                target = id;
+            }
+            lastSeen = tick;
+            retreatEvidence = updateEvidence(retreatEvidence, raw.retreating());
+            strafeEvidence = updateEvidence(strafeEvidence, raw.strafing());
+            return new Threat(raw.sprinting(), retreatEvidence >= 2, strafeEvidence >= 2,
+                    raw.airborne(), raw.aimingAtHunter(), raw.hasShield(),
+                    raw.usingRangedWeapon(), raw.inWater());
+        }
+
+        private static int updateEvidence(int score, boolean observed) {
+            return Math.max(0, Math.min(3, score + (observed ? 1 : -1)));
+        }
+
+        public Maneuver stabilizeManeuver(Maneuver proposed, boolean visible,
+                                           double health, double distance, long tick) {
+            if (!visible || health >= 0.45 || distance > 10.0) {
+                retreatUntil = 0;
+                return proposed;
+            }
+            if (proposed == Maneuver.RETREAT) {
+                retreatUntil = tick + 24;
+                return proposed;
+            }
+            return tick < retreatUntil ? Maneuver.RETREAT : proposed;
+        }
+
+        public void clear() {
+            target = null;
+            lastSeen = Long.MIN_VALUE;
+            retreatEvidence = strafeEvidence = 0;
+            retreatUntil = 0;
+        }
     }
 
     private PlayerHunterTacticsPolicy() {}

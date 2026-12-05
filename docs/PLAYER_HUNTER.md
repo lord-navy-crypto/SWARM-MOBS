@@ -60,3 +60,21 @@
   checks also apply to thrown slowness potions.
 - Additional GameTests cover real crossbow shot resource accounting, pose round-trip, blocked expansion and cooldown
   persistence.
+
+## Phase 5: native ranged weapon handling and engagement memory
+- Crossbows use native charged-projectile components, charge duration and
+  shooting, including native projectile enchantment logic. One reserve arrow
+  is committed per successful load; a loaded crossbow retains its projectile
+  across blocked shots, switching equipment and save/load.
+- Bows accept normal, tipped and spectral arrows from the bounded inventory.
+  Native crossbow shooting uses direct targeting; bows and spare tridents retain
+  the bounded predictive aim.
+- A spare unenchanted trident may be thrown at visible mid-range targets,
+  preserving a backup melee weapon. One real spear transfers to a recoverable
+  projectile with wear. No invented Loyalty return or Riptide movement.
+- Mace selection and a descending strike window use genuine falling movement
+  and the native melee attack; no artificial flight or generated elevation.
+- Per-opponent movement evidence debounces single-sample retreat/strafing,
+  expires on lost visibility or target changes, and supplies a bounded retreat
+  hysteresis window.
+- Crossbow and descending-strike cooldowns persist across save/load.

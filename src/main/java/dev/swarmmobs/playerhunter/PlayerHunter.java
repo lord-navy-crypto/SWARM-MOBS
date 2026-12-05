@@ -42,6 +42,9 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.projectile.AbstractArrow;
 import net.minecraft.world.entity.projectile.ProjectileUtil;
 import net.minecraft.world.entity.projectile.ThrownPotion;
+import net.minecraft.world.entity.projectile.ThrownTrident;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.item.component.ChargedProjectiles;
 import net.minecraft.world.item.ArmorItem;
 import net.minecraft.world.item.AxeItem;
 import net.minecraft.world.item.BowItem;
@@ -91,6 +94,12 @@ public final class PlayerHunter extends Zombie implements RangedAttackMob {
     private long nextSurvivalTick;
     private long nextOffenseTick;
     private long nextManeuverTick;
+    private long nextCrossbowShotTick;
+    private long nextMaceStrikeTick;
+    // A detached single-arrow transaction is exposed to native crossbow loading only.
+    private ItemStack loadingAmmo = ItemStack.EMPTY;
+    private final PlayerHunterTacticsPolicy.EngagementMemory engagement =
+            new PlayerHunterTacticsPolicy.EngagementMemory();
     private Maneuver maneuver = Maneuver.PRESS;
     private BlockPos temporaryWaterPos;
     private long temporaryWaterExpiresAt = Long.MIN_VALUE;
@@ -226,6 +235,7 @@ public final class PlayerHunter extends Zombie implements RangedAttackMob {
         long now = level().getGameTime();
         expireTemporaryFluids(now);
         if (isNoAi()) return;
+        tryDescendingMaceStrike(now);
         // Fall rescue is independent of offensive utility cooldowns.
         if (fallDistance > 4.5F) useWaterBucketForFall();
 
@@ -347,6 +357,7 @@ public final class PlayerHunter extends Zombie implements RangedAttackMob {
                 stopUsingItem();
             }
             maneuver = Maneuver.PRESS;
+            engagement.clear();
             return;
         }
 
@@ -385,6 +396,7 @@ public final class PlayerHunter extends Zombie implements RangedAttackMob {
                 target.isInWaterOrBubble()
         );
 
+        threat = engagement.observe(target.getUUID(), now, visible, threat);
         Plan plan = PlayerHunterTacticsPolicy.chooseAdvanced(new PlayerHunterTacticsPolicy.Context(
                 distance,
                 getHealth() / Math.max(1.0F, getMaxHealth()),
@@ -400,7 +412,7 @@ public final class PlayerHunter extends Zombie implements RangedAttackMob {
                 visible,
                 hasWeaponType(SwordItem.class),
                 hasWeaponType(AxeItem.class),
-                hasWeaponType(BowItem.class) && findItem(Items.ARROW) >= 0,
+                hasWeaponType(BowItem.class) && findArrowSlot() >= 0,
                 getOffhandItem().is(Items.SHIELD) || hasWeapon(Items.SHIELD),
                 hasHealingPotion(),
                 findSlownessPotion() >= 0,
@@ -410,14 +422,19 @@ public final class PlayerHunter extends Zombie implements RangedAttackMob {
                 safeLavaTrap,
                 groupLeader
         ), threat, new Loadout(
-                hasWeaponType(CrossbowItem.class) && findItem(Items.ARROW) >= 0,
+                hasUsableCrossbow(),
                 hasWeaponType(TridentItem.class),
                 hasWeaponType(MaceItem.class),
                 findItem(Items.GOLDEN_APPLE) >= 0,
-                hasWeapon(Items.TOTEM_OF_UNDYING)));
+                hasWeapon(Items.TOTEM_OF_UNDYING), findThrowableTrident() >= 0));
         Decision decision = plan.decision();
-        maneuver = plan.maneuver();
-        switchWeaponType(decision.weapon());
+        maneuver = engagement.stabilizeManeuver(plan.maneuver(), visible,
+                getHealth() / Math.max(1.0F, getMaxHealth()), distance, now);
+        Weapon selected = decision.weapon();
+        if (visible && hasWeaponType(MaceItem.class) && !targetHasShield
+                && MaceItem.canSmashAttack(this) && target.getY() < getY()
+                && distance <= 4.5) selected = Weapon.MACE;
+        switchWeaponType(selected);
 
         if (decision.raiseShield() && !prefersRangedSupport()
                 && !getOffhandItem().is(Items.TOTEM_OF_UNDYING)) {
@@ -435,6 +452,7 @@ public final class PlayerHunter extends Zombie implements RangedAttackMob {
                 case ENDER_PEARL -> useEnderPearl(target);
                 case LAVA_BUCKET -> useLavaBucketTrap(target);
                 case SPLASH_POTION -> throwSplashPotion(target);
+                case THROW_TRIDENT -> tryThrowStoredTrident(target);
                 default -> { return; }
             }
             nextOffenseTick = now + utilityCooldown(utility);
@@ -469,17 +487,20 @@ public final class PlayerHunter extends Zombie implements RangedAttackMob {
             case TRIDENT -> TridentItem.class;
             case MACE -> MaceItem.class;
         };
-        if ((weapon == Weapon.BOW || weapon == Weapon.CROSSBOW)
-                && findItem(Items.ARROW) < 0) return;
+        if (weapon == Weapon.BOW && findArrowSlot() < 0) return;
+        if (weapon == Weapon.CROSSBOW && !hasUsableCrossbow()) return;
 
         ItemStack current = getMainHandItem();
         double currentScore = type.isInstance(current.getItem())
+                && (weapon != Weapon.CROSSBOW || CrossbowItem.isCharged(current) || findArrowSlot() >= 0)
                 ? weaponScore(current) : -1.0;
         int bestSlot = -1;
         double bestScore = currentScore;
         for (int i = 0; i < arsenal.getContainerSize(); i++) {
             ItemStack candidate = arsenal.getItem(i);
             if (!type.isInstance(candidate.getItem())) continue;
+            if (weapon == Weapon.CROSSBOW && !CrossbowItem.isCharged(candidate)
+                    && findArrowSlot() < 0) continue;
             double score = weaponScore(candidate);
             if (score > bestScore) {
                 bestScore = score;
@@ -492,7 +513,8 @@ public final class PlayerHunter extends Zombie implements RangedAttackMob {
 
     private double weaponScore(ItemStack stack) {
         return baseWeaponScore(stack) * durabilityFactor(stack)
-                + (stack.isEnchanted() ? 0.8 : 0.0);
+                + (stack.isEnchanted() ? 0.8 : 0.0)
+                + (stack.getItem() instanceof CrossbowItem && CrossbowItem.isCharged(stack) ? 2.0 : 0.0);
     }
 
     private double baseWeaponScore(ItemStack stack) {
@@ -524,6 +546,7 @@ public final class PlayerHunter extends Zombie implements RangedAttackMob {
             case ENDER_PEARL -> 50;
             case LAVA_BUCKET -> 60;
             case SPLASH_POTION -> 30;
+            case THROW_TRIDENT -> 70;
             case NONE -> 0;
         };
     }
@@ -820,7 +843,7 @@ public final class PlayerHunter extends Zombie implements RangedAttackMob {
         return item instanceof ArmorItem || item instanceof SwordItem
                 || item instanceof AxeItem || item instanceof BowItem
                 || item instanceof CrossbowItem
-                || stack.is(Items.SHIELD) || stack.is(Items.ARROW)
+                || stack.is(Items.SHIELD) || isArrow(stack)
                 || isHealingPotion(stack) || isSlownessPotion(stack)
                 || stack.is(Items.ENDER_PEARL) || stack.is(Items.WATER_BUCKET)
                 || stack.is(Items.LAVA_BUCKET) || stack.is(Items.GOLDEN_APPLE)
@@ -960,66 +983,178 @@ public final class PlayerHunter extends Zombie implements RangedAttackMob {
         return false;
     }
 
+    private static boolean isArrow(ItemStack stack) {
+        return stack.is(Items.ARROW) || stack.is(Items.SPECTRAL_ARROW) || stack.is(Items.TIPPED_ARROW);
+    }
+
+    private int findArrowSlot() {
+        for (int i = 0; i < arsenal.getContainerSize(); i++)
+            if (isArrow(arsenal.getItem(i))) return i;
+        return -1;
+    }
+
+    private boolean hasUsableCrossbow() {
+        if (getMainHandItem().getItem() instanceof CrossbowItem
+                && (CrossbowItem.isCharged(getMainHandItem()) || findArrowSlot() >= 0)) return true;
+        for (int i = 0; i < arsenal.getContainerSize(); i++) {
+            ItemStack stack = arsenal.getItem(i);
+            if (stack.getItem() instanceof CrossbowItem
+                    && (CrossbowItem.isCharged(stack) || findArrowSlot() >= 0)) return true;
+        }
+        return false;
+    }
+
     @Override
-    public void performRangedAttack(net.minecraft.world.entity.LivingEntity target, float velocity) {
-        if (level().isClientSide || !target.isAlive() || !hasLineOfSight(target)
-                || distanceToSqr(target) > 576.0 || allyInFiringLane(target)
-                || !(getMainHandItem().getItem() instanceof BowItem
-                    || getMainHandItem().getItem() instanceof CrossbowItem)) return;
-        ItemStack arrowStack = takeItem(Items.ARROW);
-        if (arrowStack.isEmpty()) {
+    public ItemStack getProjectile(ItemStack weapon) {
+        if (weapon.getItem() instanceof CrossbowItem) return loadingAmmo;
+        if (weapon.getItem() instanceof BowItem) {
+            int slot = findArrowSlot();
+            return slot < 0 ? ItemStack.EMPTY : arsenal.getItem(slot);
+        }
+        return super.getProjectile(weapon);
+    }
+
+    /** Commit one real reserve arrow only if vanilla successfully charges the held crossbow. */
+    public boolean tryLoadHeldCrossbow() {
+        ItemStack weapon = getMainHandItem();
+        if (level().isClientSide || !(weapon.getItem() instanceof CrossbowItem crossbow)
+                || CrossbowItem.isCharged(weapon)) return false;
+        int source = findArrowSlot();
+        if (source < 0) return false;
+        loadingAmmo = arsenal.getItem(source).copyWithCount(1);
+        try {
+            int charge = CrossbowItem.getChargeDuration(weapon, this);
+            crossbow.releaseUsing(weapon, level(), this, Math.max(0, crossbow.getUseDuration(weapon, this) - charge));
+            if (!CrossbowItem.isCharged(weapon)) return false;
+            arsenal.removeItem(source, 1);
+            return true;
+        } finally {
+            loadingAmmo = ItemStack.EMPTY;
+        }
+    }
+
+    private boolean mayShoot(LivingEntity target) {
+        return !level().isClientSide && target != null && target.isAlive()
+                && hasLineOfSight(target) && distanceToSqr(target) <= 576.0
+                && !allyInFiringLane(target);
+    }
+
+    /** Crossbow multishot and enchantments run through the actual vanilla firing implementation. */
+    @Override
+    public void performRangedAttack(LivingEntity target, float velocity) {
+        if (!mayShoot(target)) return;
+        ItemStack weapon = getMainHandItem();
+        if (weapon.getItem() instanceof CrossbowItem crossbow) {
+            if (!CrossbowItem.isCharged(weapon)) return;
+            ChargedProjectiles loaded = weapon.get(DataComponents.CHARGED_PROJECTILES);
+            if (loaded == null || loaded.isEmpty()) return;
+            // A broader corridor protects nearby allies from multishot and rockets.
+            if ((loaded.getItems().size() > 1 || loaded.contains(Items.FIREWORK_ROCKET))
+                    && allyInWideFiringLane(target)) return;
+            crossbow.performShooting(level(), this, InteractionHand.MAIN_HAND, weapon,
+                    loaded.contains(Items.FIREWORK_ROCKET) ? 1.6F : 3.15F,
+                    Math.max(2, 14 - level().getDifficulty().getId() * 4), target);
+            return;
+        }
+        if (!(weapon.getItem() instanceof BowItem)) return;
+        int source = findArrowSlot();
+        if (source < 0) {
             switchWeaponType(Weapon.SWORD);
             return;
         }
-
-        AbstractArrow arrow = ProjectileUtil.getMobArrow(this, arrowStack, Math.min(1.0F, velocity), getMainHandItem());
-        double predictedX = target.getX();
-        double predictedZ = target.getZ();
-        if (target instanceof Player player) {
-            TargetObservation observation = new TargetObservation(
-                    player.getUUID(),
-                    level().getGameTime(),
-                    player.getX(), player.getY(), player.getZ(),
-                    player.getLookAngle().x, player.getLookAngle().z,
-                    player.getDeltaMovement().x, player.getDeltaMovement().z
-            );
-            TargetPredictionPolicy.Prediction prediction = TargetPredictionPolicy.predict(
-                    observation, level().getGameTime(), 0.85, 5, 7, 4.5);
-            if (Double.isFinite(prediction.x()) && Double.isFinite(prediction.z())) {
-                predictedX = prediction.x();
-                predictedZ = prediction.z();
-            }
-        }
-
-        double dx = predictedX - getX();
+        ItemStack arrowStack = arsenal.removeItem(source, 1);
+        AbstractArrow arrow = ProjectileUtil.getMobArrow(this, arrowStack, Math.min(1.0F, velocity), weapon);
+        Vec3 lead = predictedAim(target);
+        double dx = lead.x - getX();
         double dy = target.getY(0.3333333333333333) - arrow.getY();
-        double dz = predictedZ - getZ();
+        double dz = lead.z - getZ();
         double horizontal = Math.sqrt(dx * dx + dz * dz);
-        boolean crossbow = getMainHandItem().getItem() instanceof CrossbowItem;
-        arrow.shoot(dx, dy + horizontal * (crossbow ? 0.10 : 0.2), dz, velocity,
+        arrow.shoot(dx, dy + horizontal * 0.2, dz, velocity,
                 Math.max(2, 14 - level().getDifficulty().getId() * 4));
-        playSound(SoundEvents.SKELETON_SHOOT, 1.0F, 0.95F + getRandom().nextFloat() * 0.1F);
         if (level().addFreshEntity(arrow)) {
-            getMainHandItem().hurtAndBreak(1, this, EquipmentSlot.MAINHAND);
+            weapon.hurtAndBreak(1, this, EquipmentSlot.MAINHAND);
+            playSound(SoundEvents.SKELETON_SHOOT, 1.0F, 0.95F + getRandom().nextFloat() * 0.1F);
         } else {
             storeItem(arrowStack);
         }
     }
 
-    /** A bounded, interruptible crossbow cadence; uses the same real arrow reserve as bows. */
+    private Vec3 predictedAim(LivingEntity target) {
+        if (target instanceof Player player) {
+            TargetObservation observation = new TargetObservation(
+                    player.getUUID(), level().getGameTime(), player.getX(), player.getY(), player.getZ(),
+                    player.getLookAngle().x, player.getLookAngle().z,
+                    player.getDeltaMovement().x, player.getDeltaMovement().z);
+            TargetPredictionPolicy.Prediction prediction = TargetPredictionPolicy.predict(
+                    observation, level().getGameTime(), 0.85, 5, 7, 4.5);
+            if (Double.isFinite(prediction.x()) && Double.isFinite(prediction.z()))
+                return new Vec3(prediction.x(), target.getY(), prediction.z());
+        }
+        return target.position();
+    }
+
+    private boolean allyInWideFiringLane(LivingEntity target) {
+        Vec3 from = getEyePosition(), to = target.getBoundingBox().getCenter();
+        return !level().getEntitiesOfClass(PathfinderMob.class, new AABB(from, to).inflate(4.0),
+                candidate -> candidate != this && candidate != target && candidate.isAlive()
+                        && SwarmAgentProfiles.isSupported(candidate)).isEmpty();
+    }
+
+    private int findThrowableTrident() {
+        // Keep another melee weapon; do not throw enchanted spears whose Loyalty
+        // return behaviour is player-oriented, or a nearly broken spear.
+        if (!hasWeaponType(SwordItem.class) && !hasWeaponType(AxeItem.class)
+                && !hasWeaponType(MaceItem.class)) return -1;
+        for (int i = 0; i < arsenal.getContainerSize(); i++) {
+            ItemStack stack = arsenal.getItem(i);
+            if (stack.is(Items.TRIDENT) && !stack.isEnchanted()
+                    && stack.getMaxDamage() - stack.getDamageValue() > 1) return i;
+        }
+        return -1;
+    }
+
+    /** Transfers the actual spare spear into one recoverable vanilla projectile. */
+    public boolean tryThrowStoredTrident(LivingEntity target) {
+        if (!mayShoot(target) || distanceToSqr(target) < 36.0 || distanceToSqr(target) > 256.0)
+            return false;
+        int source = findThrowableTrident();
+        if (source < 0) return false;
+        ItemStack spear = arsenal.getItem(source).copyWithCount(1);
+        spear.setDamageValue(spear.getDamageValue() + 1);
+        ThrownTrident projectile = new ThrownTrident(level(), this, spear);
+        projectile.pickup = AbstractArrow.Pickup.ALLOWED;
+        Vec3 aim = predictedAim(target).subtract(position());
+        projectile.shoot(aim.x, target.getY(0.33) - projectile.getY()
+                + aim.horizontalDistance() * 0.12, aim.z, 1.9F, 4.0F);
+        if (!level().addFreshEntity(projectile)) return false;
+        arsenal.removeItem(source, 1);
+        playSound(SoundEvents.TRIDENT_THROW, 1.0F, 1.0F);
+        return true;
+    }
+
+    /** Use a genuine falling window, never synthesize a fall or teleport above targets. */
+    private void tryDescendingMaceStrike(long now) {
+        if (now < nextMaceStrikeTick || !(getMainHandItem().getItem() instanceof MaceItem)
+                || !(getTarget() instanceof Player target) || !target.isAlive()
+                || target.isBlocking() || !hasLineOfSight(target)
+                || getDeltaMovement().y >= -0.15 || !MaceItem.canSmashAttack(this)
+                || target.getY() >= getY() || distanceToSqr(target) > 6.25) return;
+        nextMaceStrikeTick = now + 24;
+        swing(InteractionHand.MAIN_HAND);
+        if (doHurtTarget(target)) resetFallDistance();
+    }
+
+    /** Native charged component survives interruptions and equipment swapping. */
     private final class HunterCrossbowGoal extends Goal {
-        private int charge;
-        private int cooldown;
         HunterCrossbowGoal() { setFlags(EnumSet.of(Flag.MOVE, Flag.LOOK)); }
         @Override public boolean canUse() {
             return getTarget() != null && getTarget().isAlive()
                     && getMainHandItem().getItem() instanceof CrossbowItem
-                    && findItem(Items.ARROW) >= 0;
+                    && (CrossbowItem.isCharged(getMainHandItem()) || findArrowSlot() >= 0);
         }
         @Override public boolean canContinueToUse() { return canUse(); }
         @Override public boolean requiresUpdateEveryTick() { return true; }
         @Override public void stop() {
-            charge = 0;
             if (isUsingItem() && getUsedItemHand() == InteractionHand.MAIN_HAND) stopUsingItem();
             getNavigation().stop();
         }
@@ -1027,24 +1162,26 @@ public final class PlayerHunter extends Zombie implements RangedAttackMob {
             var target = getTarget();
             if (target == null) return;
             getLookControl().setLookAt(target, 30.0F, 30.0F);
-            if (cooldown > 0) cooldown--;
+            ItemStack weapon = getMainHandItem();
             if (distanceToSqr(target) > 400.0 || !hasLineOfSight(target)) {
-                charge = 0;
                 if (isUsingItem() && getUsedItemHand() == InteractionHand.MAIN_HAND) stopUsingItem();
                 if (tickCount % 10 == 0) getNavigation().moveTo(target, 1.05);
                 return;
             }
             getNavigation().stop();
-            if (cooldown > 0) return;
-            if (!isUsingItem()) {
-                charge = 0;
-                startUsingItem(InteractionHand.MAIN_HAND);
-            }
-            if (++charge >= 25) {
-                stopUsingItem();
+            long now = level().getGameTime();
+            if (now < nextCrossbowShotTick) return;
+            if (CrossbowItem.isCharged(weapon)) {
                 performRangedAttack(target, 3.15F);
-                charge = 0;
-                cooldown = 20;
+                nextCrossbowShotTick = now + (CrossbowItem.isCharged(weapon) ? 6 : 20);
+                return;
+            }
+            if (!isUsingItem()) startUsingItem(InteractionHand.MAIN_HAND);
+            if (isUsingItem() && getUsedItemHand() == InteractionHand.MAIN_HAND
+                    && getTicksUsingItem() >= CrossbowItem.getChargeDuration(weapon, PlayerHunter.this)) {
+                stopUsingItem();
+                if (tryLoadHeldCrossbow()) nextCrossbowShotTick = now + 6;
+                else nextCrossbowShotTick = now + 12;
             }
         }
     }
@@ -1108,6 +1245,8 @@ public final class PlayerHunter extends Zombie implements RangedAttackMob {
         tag.putLong("PlayerHunterSurvivalReady", nextSurvivalTick);
         tag.putLong("PlayerHunterOffenseReady", nextOffenseTick);
         tag.putLong("PlayerHunterManeuverReady", nextManeuverTick);
+        tag.putLong("PlayerHunterCrossbowReady", nextCrossbowShotTick);
+        tag.putLong("PlayerHunterMaceReady", nextMaceStrikeTick);
         ListTag items = new ListTag();
         for (int i = 0; i < arsenal.getContainerSize(); i++) {
             ItemStack stack = arsenal.getItem(i);
@@ -1130,8 +1269,10 @@ public final class PlayerHunter extends Zombie implements RangedAttackMob {
         applyFormPose(hunterForm);
         long now = level().getGameTime();
         nextSurvivalTick = boundedReadyTime(tag.getLong("PlayerHunterSurvivalReady"), now, 80);
-        nextOffenseTick = boundedReadyTime(tag.getLong("PlayerHunterOffenseReady"), now, 60);
+        nextOffenseTick = boundedReadyTime(tag.getLong("PlayerHunterOffenseReady"), now, 70);
         nextManeuverTick = boundedReadyTime(tag.getLong("PlayerHunterManeuverReady"), now, 30);
+        nextCrossbowShotTick = boundedReadyTime(tag.getLong("PlayerHunterCrossbowReady"), now, 20);
+        nextMaceStrikeTick = boundedReadyTime(tag.getLong("PlayerHunterMaceReady"), now, 24);
         groupLeader = !tag.contains("PlayerHunterLeader") || tag.getBoolean("PlayerHunterLeader");
         arsenal.clearContent();
         ListTag items = tag.getList("PlayerHunterArsenal", CompoundTag.TAG_COMPOUND);

@@ -227,6 +227,45 @@ final class PlayerHunterTacticsPolicyTest {
                 PlayerHunterTacticsPolicy.chooseAdvanced(land, null, loadout).decision().weapon());
     }
 
+    @Test
+    void spareTridentIsAnOptionOnlyAtSafeVisibleRangeWithoutRangedSupply() {
+        var c = context(10, 0.9, false, true, false, false, false,
+                false, false, false, false, true,
+                true, true, false, false, false, false, false, false, false, false);
+        var spare = new PlayerHunterTacticsPolicy.Loadout(false, true, false, false, false, true);
+        assertEquals(PlayerHunterTacticsPolicy.Utility.THROW_TRIDENT,
+                PlayerHunterTacticsPolicy.chooseAdvanced(c, null, spare).decision().utility());
+        var loaded = new PlayerHunterTacticsPolicy.Loadout(true, true, false, false, false, true);
+        assertEquals(PlayerHunterTacticsPolicy.Utility.NONE,
+                PlayerHunterTacticsPolicy.chooseAdvanced(c, null, loaded).decision().utility());
+    }
+
+    @Test
+    void movementEvidenceDebouncesAndNeverLeaksAcrossTargetsOrWalls() {
+        var memory = new PlayerHunterTacticsPolicy.EngagementMemory();
+        var a = java.util.UUID.randomUUID();
+        var b = java.util.UUID.randomUUID();
+        var raw = new PlayerHunterTacticsPolicy.Threat(false, true, true, false, false, false, false, false);
+        assertFalse(memory.observe(a, 10, true, raw).retreating());
+        assertTrue(memory.observe(a, 16, true, raw).retreating());
+        assertFalse(memory.observe(b, 22, true, raw).retreating());
+        assertFalse(memory.observe(b, 28, false, raw).strafing());
+        assertFalse(memory.observe(b, 34, true, raw).strafing());
+    }
+
+    @Test
+    void retreatHysteresisExpiresAndDoesNotPersistThroughLostVisibility() {
+        var memory = new PlayerHunterTacticsPolicy.EngagementMemory();
+        assertEquals(PlayerHunterTacticsPolicy.Maneuver.RETREAT,
+                memory.stabilizeManeuver(PlayerHunterTacticsPolicy.Maneuver.RETREAT, true, 0.2, 4, 10));
+        assertEquals(PlayerHunterTacticsPolicy.Maneuver.RETREAT,
+                memory.stabilizeManeuver(PlayerHunterTacticsPolicy.Maneuver.PRESS, true, 0.35, 5, 21));
+        assertEquals(PlayerHunterTacticsPolicy.Maneuver.PRESS,
+                memory.stabilizeManeuver(PlayerHunterTacticsPolicy.Maneuver.PRESS, false, 0.35, 5, 22));
+        assertEquals(PlayerHunterTacticsPolicy.Maneuver.PRESS,
+                memory.stabilizeManeuver(PlayerHunterTacticsPolicy.Maneuver.PRESS, true, 0.35, 5, 23));
+    }
+
     private static PlayerHunterTacticsPolicy.Context context(
             double distance,
             double health,

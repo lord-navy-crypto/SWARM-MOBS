@@ -13,6 +13,9 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.CrossbowItem;
+import net.minecraft.world.entity.projectile.ThrownTrident;
+import net.minecraft.world.entity.projectile.AbstractArrow;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.alchemy.PotionContents;
 import net.minecraft.world.item.alchemy.Potions;
@@ -159,7 +162,22 @@ public final class PlayerHunterGameTests {
         }
         hunter.performRangedAttack(player, 3.15F);
         if (countArrows(hunter) != 2 || hunter.getMainHandItem().getDamageValue() != 0) {
-            helper.fail("A blocked crossbow shot consumed ammo or durability"); return;
+            helper.fail("Uncharged shot consumed ammo or durability"); return;
+        }
+        if (!hunter.tryLoadHeldCrossbow() || !CrossbowItem.isCharged(hunter.getMainHandItem())
+                || countArrows(hunter) != 1 || hunter.getMainHandItem().getDamageValue() != 0) {
+            helper.fail("Native loading did not transfer exactly one arrow into the crossbow"); return;
+        }
+        if (hunter.tryLoadHeldCrossbow() || countArrows(hunter) != 1) {
+            helper.fail("A charged crossbow could be loaded again"); return;
+        }
+        CompoundTag loadedState = new CompoundTag();
+        hunter.addAdditionalSaveData(loadedState);
+        hunter.readAdditionalSaveData(loadedState);
+        hunter.performRangedAttack(player, 3.15F);
+        if (countArrows(hunter) != 1 || !CrossbowItem.isCharged(hunter.getMainHandItem())
+                || hunter.getMainHandItem().getDamageValue() != 0) {
+            helper.fail("A blocked crossbow shot lost its loaded projectile or durability"); return;
         }
         helper.setBlock(new BlockPos(2, 1, 2), Blocks.AIR);
         helper.setBlock(new BlockPos(2, 2, 2), Blocks.AIR);
@@ -167,8 +185,49 @@ public final class PlayerHunterGameTests {
             helper.fail("Crossbow fixture does not provide a clear sight line"); return;
         }
         hunter.performRangedAttack(player, 3.15F);
-        if (countArrows(hunter) != 1 || hunter.getMainHandItem().getDamageValue() != 1) {
-            helper.fail("Visible crossbow shot did not consume exactly one arrow and one durability"); return;
+        if (countArrows(hunter) != 1 || CrossbowItem.isCharged(hunter.getMainHandItem())
+                || hunter.getMainHandItem().getDamageValue() != 1) {
+            helper.fail("Visible crossbow shot did not empty the loaded chamber and consume one durability"); return;
+        }
+        helper.succeed();
+    }
+
+    @PrefixGameTestTemplate(false)
+    @GameTest(batch = "player_hunter_runtime", templateNamespace = SwarmMobs.MOD_ID,
+            template = TEMPLATE, timeoutTicks = 40)
+    public static void spareTridentTransfersToRecoverableProjectile(GameTestHelper helper) {
+        PlayerHunter hunter = helper.spawn(SwarmEntities.PLAYER_HUNTER.get(), new BlockPos(1, 1, 1));
+        hunter.setNoAi(true);
+        hunter.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.IRON_SWORD));
+        CompoundTag state = new CompoundTag();
+        hunter.addAdditionalSaveData(state);
+        ListTag items = new ListTag();
+        CompoundTag entry = new CompoundTag();
+        entry.putByte("Slot", (byte) 0);
+        entry.put("Stack", new ItemStack(Items.TRIDENT).save(hunter.registryAccess()));
+        items.add(entry);
+        state.put("PlayerHunterArsenal", items);
+        hunter.readAdditionalSaveData(state);
+        var player = helper.makeMockPlayer(GameType.SURVIVAL);
+        Vec3 close = helper.absoluteVec(new Vec3(3.5, 1, 1.5));
+        player.setPos(close.x, close.y, close.z);
+        if (hunter.tryThrowStoredTrident(player)) {
+            helper.fail("Hunter threw its spear at close range"); return;
+        }
+        Vec3 far = helper.absoluteVec(new Vec3(7.5, 1, 1.5));
+        player.setPos(far.x, far.y, far.z);
+        if (!hunter.tryThrowStoredTrident(player)) {
+            helper.fail("Hunter failed to transfer spare spear into a visible projectile"); return;
+        }
+        if (hunter.tryThrowStoredTrident(player)) {
+            helper.fail("Hunter duplicated its single stored spear"); return;
+        }
+        var spears = helper.getLevel().getEntitiesOfClass(ThrownTrident.class,
+                hunter.getBoundingBox().inflate(2), spear -> spear.getOwner() == hunter);
+        if (spears.size() != 1 || spears.get(0).pickup != AbstractArrow.Pickup.ALLOWED
+                || spears.get(0).getWeaponItem().getDamageValue() != 1
+                || !hunter.getMainHandItem().is(Items.IRON_SWORD)) {
+            helper.fail("Thrown spear did not preserve ownership, wear, pickup or backup weapon"); return;
         }
         helper.succeed();
     }
