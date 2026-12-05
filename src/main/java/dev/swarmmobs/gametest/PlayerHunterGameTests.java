@@ -8,6 +8,12 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.world.entity.Pose;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.world.item.component.ChargedProjectiles;
+import net.minecraft.world.item.enchantment.Enchantments;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.GameType;
@@ -228,6 +234,71 @@ public final class PlayerHunterGameTests {
                 || spears.get(0).getWeaponItem().getDamageValue() != 1
                 || !hunter.getMainHandItem().is(Items.IRON_SWORD)) {
             helper.fail("Thrown spear did not preserve ownership, wear, pickup or backup weapon"); return;
+        }
+        helper.succeed();
+    }
+
+    @PrefixGameTestTemplate(false)
+    @GameTest(batch = "player_hunter_runtime", templateNamespace = SwarmMobs.MOD_ID,
+            template = TEMPLATE, timeoutTicks = 40)
+    public static void enchantedCrossbowUsesNativeMultishotAndQuickCharge(GameTestHelper helper) {
+        PlayerHunter hunter = helper.spawn(SwarmEntities.PLAYER_HUNTER.get(), new BlockPos(2, 1, 2));
+        hunter.setNoAi(true);
+        ItemStack crossbow = new ItemStack(Items.CROSSBOW);
+        int unenchantedTime = CrossbowItem.getChargeDuration(crossbow, hunter);
+        var enchantments = hunter.registryAccess().registryOrThrow(Registries.ENCHANTMENT);
+        crossbow.enchant(enchantments.getHolderOrThrow(Enchantments.MULTISHOT), 1);
+        crossbow.enchant(enchantments.getHolderOrThrow(Enchantments.QUICK_CHARGE), 2);
+        hunter.setItemSlot(EquipmentSlot.MAINHAND, crossbow);
+        CompoundTag state = new CompoundTag();
+        hunter.addAdditionalSaveData(state);
+        ListTag items = new ListTag();
+        CompoundTag entry = new CompoundTag();
+        entry.putByte("Slot", (byte) 0);
+        entry.put("Stack", new ItemStack(Items.ARROW).save(hunter.registryAccess()));
+        items.add(entry);
+        state.put("PlayerHunterArsenal", items);
+        hunter.readAdditionalSaveData(state);
+        if (CrossbowItem.getChargeDuration(hunter.getMainHandItem(), hunter) >= unenchantedTime
+                || !hunter.tryLoadHeldCrossbow()) {
+            helper.fail("Quick Charge or native enchanted load failed"); return;
+        }
+        ChargedProjectiles loaded = hunter.getMainHandItem().get(DataComponents.CHARGED_PROJECTILES);
+        if (loaded == null || loaded.getItems().size() != 3 || countArrows(hunter) != 0
+                || hunter.tryLoadHeldCrossbow()) {
+            helper.fail("Multishot did not form three native projectiles from one reserved arrow"); return;
+        }
+        helper.succeed();
+    }
+
+    @PrefixGameTestTemplate(false)
+    @GameTest(batch = "player_hunter_runtime", templateNamespace = SwarmMobs.MOD_ID,
+            template = TEMPLATE, timeoutTicks = 40)
+    public static void descendingMaceStrikeRequiresRealFallAndAmplifiesDamage(GameTestHelper helper) {
+        PlayerHunter hunter = helper.spawn(SwarmEntities.PLAYER_HUNTER.get(), new BlockPos(2, 2, 2));
+        hunter.setNoAi(true);
+        hunter.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.MACE));
+        var normal = helper.spawn(EntityType.PIG, new BlockPos(1, 1, 2));
+        var descending = helper.spawn(EntityType.PIG, new BlockPos(3, 1, 2));
+        for (var pig : new net.minecraft.world.entity.animal.Pig[]{normal, descending}) {
+            pig.setNoAi(true);
+            pig.getAttribute(Attributes.MAX_HEALTH).setBaseValue(100.0);
+            pig.setHealth(100.0F);
+        }
+        hunter.fallDistance = 0;
+        hunter.setDeltaMovement(0, -0.3, 0);
+        if (hunter.tryDescendingMaceStrike(descending)) {
+            helper.fail("Mace strike was triggered without accumulated fall distance"); return;
+        }
+        if (!hunter.doHurtTarget(normal)) {
+            helper.fail("Baseline melee hit failed"); return;
+        }
+        float normalDamage = 100 - normal.getHealth();
+        hunter.fallDistance = 2.8F;
+        hunter.setDeltaMovement(0, -0.3, 0);
+        if (!hunter.tryDescendingMaceStrike(descending) || hunter.fallDistance != 0
+                || 100 - descending.getHealth() <= normalDamage) {
+            helper.fail("Descending strike did not amplify real damage or reset fall distance on hit"); return;
         }
         helper.succeed();
     }

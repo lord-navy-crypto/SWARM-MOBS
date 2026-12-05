@@ -78,3 +78,5 @@
   expires on lost visibility or target changes, and supplies a bounded retreat
   hysteresis window.
 - Crossbow and descending-strike cooldowns persist across save/load.
+- Additional native-enchantment and descending-mace damage GameTests verify
+  the behavior against real item components and living entities, not only policy.

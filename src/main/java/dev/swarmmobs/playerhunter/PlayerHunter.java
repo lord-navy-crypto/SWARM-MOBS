@@ -235,7 +235,7 @@ public final class PlayerHunter extends Zombie implements RangedAttackMob {
         long now = level().getGameTime();
         expireTemporaryFluids(now);
         if (isNoAi()) return;
-        tryDescendingMaceStrike(now);
+        if (getTarget() instanceof Player player) tryDescendingMaceStrike(player);
         // Fall rescue is independent of offensive utility cooldowns.
         if (fallDistance > 4.5F) useWaterBucketForFall();
 
@@ -1128,20 +1128,25 @@ public final class PlayerHunter extends Zombie implements RangedAttackMob {
                 + aim.horizontalDistance() * 0.12, aim.z, 1.9F, 4.0F);
         if (!level().addFreshEntity(projectile)) return false;
         arsenal.removeItem(source, 1);
-        playSound(SoundEvents.TRIDENT_THROW, 1.0F, 1.0F);
+        playSound(SoundEvents.TRIDENT_THROW.value(), 1.0F, 1.0F);
         return true;
     }
 
     /** Use a genuine falling window, never synthesize a fall or teleport above targets. */
-    private void tryDescendingMaceStrike(long now) {
-        if (now < nextMaceStrikeTick || !(getMainHandItem().getItem() instanceof MaceItem)
-                || !(getTarget() instanceof Player target) || !target.isAlive()
+    public boolean tryDescendingMaceStrike(LivingEntity target) {
+        long now = level().getGameTime();
+        if (level().isClientSide || now < nextMaceStrikeTick
+                || !(getMainHandItem().getItem() instanceof MaceItem)
+                || target == null || !target.isAlive()
+                || (target instanceof Player player && (player.isCreative() || player.isSpectator()))
                 || target.isBlocking() || !hasLineOfSight(target)
                 || getDeltaMovement().y >= -0.15 || !MaceItem.canSmashAttack(this)
-                || target.getY() >= getY() || distanceToSqr(target) > 6.25) return;
+                || target.getY() >= getY() || distanceToSqr(target) > 6.25) return false;
         nextMaceStrikeTick = now + 24;
         swing(InteractionHand.MAIN_HAND);
-        if (doHurtTarget(target)) resetFallDistance();
+        boolean hit = doHurtTarget(target);
+        if (hit) resetFallDistance();
+        return hit;
     }
 
     /** Native charged component survives interruptions and equipment swapping. */
