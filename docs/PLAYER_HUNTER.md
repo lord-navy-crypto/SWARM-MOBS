@@ -80,3 +80,23 @@
 - Crossbow and descending-strike cooldowns persist across save/load.
 - Additional native-enchantment and descending-mace damage GameTests exercise
   the behavior against real item components and living entities, not only policy.
+
+## Phase 6: combat acceptance corrections
+- The first complete runtime acceptance run exposed two failures: the trident fixture sat exactly on the minimum range boundary, and the mob's inherited `doHurtTarget` path did not invoke the held MaceItem's player-weapon damage-bonus hook.
+- The descending strike now calls the vanilla `MaceItem.getAttackDamageBonus` calculation and applies base plus smash bonus in one damage event. It only consumes durability and resets fall distance after a successful hit.
+- The trident acceptance fixture now uses an unambiguous mid-range target, asserts line of sight/range before the action, and searches a wider bounded area for the spawned recoverable projectile.
+- The test also verifies the vanilla falling-smash precondition rather than assuming that a negative vertical velocity alone is sufficient.
+
+## Visual and equipment presentation
+- Player Hunter intentionally uses Minecraft's native Zombie renderer and actual equipped vanilla armor, shield, bow, crossbow, trident and mace item models. Its visual identity comes from its changing loadout and body form; it does not depend on placeholder external textures or a second custom player-model pipeline.
+- Equipment remains server-authoritative. Form identity is synchronized, while actual armor and held items use the normal entity equipment synchronization/rendering path.
+
+## Acceptance gates
+- [x] Java 21 compilation and focused unit tests on the original Phase 6 head.
+- [x] Identify the two failing runtime cases from the exact GitHub Actions logs.
+- [ ] Re-run focused GameTests after the Phase 6 corrections.
+- [ ] Confirm all Player Hunter runtime GameTests pass and the JAR packaging job runs.
+- [ ] User-side client check: verify armor/weapon appearance, pose transitions, ranged animation, and multiplayer synchronization.
+- [ ] Balance check in a disposable survival world: spawn rarity, group size, potion frequency, damage and equipment drop rates.
+
+A green CI run is necessary but not a substitute for client visuals, multiplayer behavior, or survival balance. Do not label the feature release-ready until those user-side checks are complete.
