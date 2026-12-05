@@ -20,6 +20,7 @@ import net.minecraft.world.level.GameType;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.CrossbowItem;
+import net.minecraft.world.item.MaceItem;
 import net.minecraft.world.entity.projectile.ThrownTrident;
 import net.minecraft.world.entity.projectile.AbstractArrow;
 import net.minecraft.world.item.Items;
@@ -202,7 +203,7 @@ public final class PlayerHunterGameTests {
     @GameTest(batch = "player_hunter_runtime", templateNamespace = SwarmMobs.MOD_ID,
             template = TEMPLATE, timeoutTicks = 40)
     public static void spareTridentTransfersToRecoverableProjectile(GameTestHelper helper) {
-        PlayerHunter hunter = helper.spawn(SwarmEntities.PLAYER_HUNTER.get(), new BlockPos(1, 1, 1));
+        PlayerHunter hunter = helper.spawn(SwarmEntities.PLAYER_HUNTER.get(), new BlockPos(0, 1, 0));
         hunter.setNoAi(true);
         hunter.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.IRON_SWORD));
         CompoundTag state = new CompoundTag();
@@ -220,16 +221,34 @@ public final class PlayerHunterGameTests {
         if (hunter.tryThrowStoredTrident(player)) {
             helper.fail("Hunter threw its spear at close range"); return;
         }
-        Vec3 far = helper.absoluteVec(new Vec3(7.5, 1, 1.5));
-        player.setPos(far.x, far.y, far.z);
-        if (!hunter.tryThrowStoredTrident(player)) {
-            helper.fail("Hunter failed to transfer spare spear into a visible projectile"); return;
+        // Use a real server-side living target for the projectile-transfer
+        // assertion; the mock-player fixture is retained above for the
+        // close-range rejection check.
+        Vec3 far = helper.absoluteVec(new Vec3(4.5, 3.5, 4.5));
+        var farTarget = helper.spawn(EntityType.PIG, new BlockPos(4, 3, 4));
+        farTarget.setNoAi(true);
+        farTarget.setPos(far.x, far.y, far.z);
+        for (int x = 0; x < 5; x++) {
+            for (int y = 1; y <= 4; y++) {
+                for (int z = 0; z < 5; z++) {
+                    helper.setBlock(new BlockPos(x, y, z), Blocks.AIR);
+                }
+            }
         }
-        if (hunter.tryThrowStoredTrident(player)) {
+        double targetDistance = hunter.distanceToSqr(farTarget);
+        if (!hunter.hasLineOfSight(farTarget) || targetDistance < 36.0 || targetDistance > 256.0) {
+            helper.fail("Trident fixture must provide a visible living target inside the supported 6-16 block range; distanceSqr="
+                    + targetDistance + ", visible=" + hunter.hasLineOfSight(farTarget)); return;
+        }
+        if (!hunter.tryThrowStoredTrident(farTarget)) {
+            helper.fail("Hunter failed to transfer spare spear into a visible projectile; distanceSqr="
+                    + targetDistance + ", visible=" + hunter.hasLineOfSight(farTarget)); return;
+        }
+        if (hunter.tryThrowStoredTrident(farTarget)) {
             helper.fail("Hunter duplicated its single stored spear"); return;
         }
         var spears = helper.getLevel().getEntitiesOfClass(ThrownTrident.class,
-                hunter.getBoundingBox().inflate(2), spear -> spear.getOwner() == hunter);
+                hunter.getBoundingBox().inflate(16), spear -> spear.getOwner() == hunter);
         if (spears.size() != 1 || spears.get(0).pickup != AbstractArrow.Pickup.ALLOWED
                 || spears.get(0).getWeaponItem().getDamageValue() != 1
                 || !hunter.getMainHandItem().is(Items.IRON_SWORD)) {
@@ -294,11 +313,16 @@ public final class PlayerHunterGameTests {
             helper.fail("Baseline melee hit failed"); return;
         }
         float normalDamage = 100 - normal.getHealth();
-        hunter.fallDistance = 2.8F;
+        hunter.fallDistance = 4.0F;
         hunter.setDeltaMovement(0, -0.3, 0);
+        hunter.setOnGround(false);
+        if (!MaceItem.canSmashAttack(hunter)) {
+            helper.fail("Mace fixture did not enter vanilla's real falling-smash state"); return;
+        }
         if (!hunter.tryDescendingMaceStrike(descending) || hunter.fallDistance != 0
                 || 100 - descending.getHealth() <= normalDamage) {
-            helper.fail("Descending strike did not amplify real damage or reset fall distance on hit"); return;
+            helper.fail("Descending strike did not apply vanilla MaceItem bonus damage and reset fall distance on hit; "
+                    + "normalDamage=" + normalDamage + ", smashDamage=" + (100 - descending.getHealth())); return;
         }
         helper.succeed();
     }

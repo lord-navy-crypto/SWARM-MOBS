@@ -1132,20 +1132,36 @@ public final class PlayerHunter extends Zombie implements RangedAttackMob {
         return true;
     }
 
-    /** Use a genuine falling window, never synthesize a fall or teleport above targets. */
+    /**
+     * Uses the vanilla MaceItem damage-bonus calculation for a real descending
+     * hit. Zombie.doHurtTarget does not run the player weapon-bonus hook, so
+     * the bonus must be applied in the same single damage event here.
+     */
     public boolean tryDescendingMaceStrike(LivingEntity target) {
         long now = level().getGameTime();
+        ItemStack mace = getMainHandItem();
         if (level().isClientSide || now < nextMaceStrikeTick
-                || !(getMainHandItem().getItem() instanceof MaceItem)
+                || !(mace.getItem() instanceof MaceItem)
                 || target == null || !target.isAlive()
                 || (target instanceof Player player && (player.isCreative() || player.isSpectator()))
                 || target.isBlocking() || !hasLineOfSight(target)
                 || getDeltaMovement().y >= -0.15 || !MaceItem.canSmashAttack(this)
                 || target.getY() >= getY() || distanceToSqr(target) > 6.25) return false;
+
+        DamageSource source = damageSources().mobAttack(this);
+        float baseDamage = (float) getAttributeValue(Attributes.ATTACK_DAMAGE);
+        float smashBonus = mace.getItem().getAttackDamageBonus(target, baseDamage, source);
+        if (!Float.isFinite(smashBonus) || smashBonus <= 0.0F) return false;
+
         nextMaceStrikeTick = now + 24;
         swing(InteractionHand.MAIN_HAND);
-        boolean hit = doHurtTarget(target);
-        if (hit) resetFallDistance();
+        boolean hit = target.hurt(source, baseDamage + smashBonus);
+        if (hit) {
+            mace.hurtAndBreak(1, this, EquipmentSlot.MAINHAND);
+            Vec3 away = target.position().subtract(position()).normalize();
+            target.push(away.x * 0.35, 0.18, away.z * 0.35);
+            resetFallDistance();
+        }
         return hit;
     }
 
