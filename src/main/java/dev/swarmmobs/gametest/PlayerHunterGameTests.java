@@ -221,7 +221,10 @@ public final class PlayerHunterGameTests {
         if (hunter.tryThrowStoredTrident(player)) {
             helper.fail("Hunter threw its spear at close range"); return;
         }
-        Vec3 far = helper.absoluteVec(new Vec3(9.5, 1, 1.5));
+        // Keep the target inside the 5x4x5 GameTest footprint. Use clear
+        // vertical separation to reach the supported mid-range without
+        // placing the mock player behind the template's boundary.
+        Vec3 far = helper.absoluteVec(new Vec3(4.5, 6.5, 1.5));
         player.setPos(far.x, far.y, far.z);
         double targetDistance = hunter.distanceToSqr(player);
         if (!hunter.hasLineOfSight(player) || targetDistance < 36.0 || targetDistance > 256.0) {
