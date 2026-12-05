@@ -84,7 +84,7 @@
 ## Phase 6: combat acceptance corrections
 - The first complete runtime acceptance run exposed two failures: the trident fixture sat exactly on the minimum range boundary, and the mob's inherited `doHurtTarget` path did not invoke the held MaceItem's player-weapon damage-bonus hook.
 - The descending strike now calls the vanilla `MaceItem.getAttackDamageBonus` calculation and applies base plus smash bonus in one damage event. It only consumes durability and resets fall distance after a successful hit.
-- The trident acceptance fixture now uses an unambiguous mid-range target, asserts line of sight/range before the action, and searches a wider bounded area for the spawned recoverable projectile.
+- The trident acceptance fixture uses a real server-side living target for projectile transfer, keeps it inside the GameTest volume, clears the test volume above its floor, asserts line of sight/range, and searches a wider bounded area for the spawned recoverable projectile.
 - The test also verifies the vanilla falling-smash precondition rather than assuming that a negative vertical velocity alone is sufficient.
 
 ## Visual and equipment presentation
@@ -94,9 +94,20 @@
 ## Acceptance gates
 - [x] Java 21 compilation and focused unit tests on the original Phase 6 head.
 - [x] Identify the two failing runtime cases from the exact GitHub Actions logs.
-- [ ] Re-run focused GameTests after the Phase 6 corrections.
-- [ ] Confirm all Player Hunter runtime GameTests pass and the JAR packaging job runs.
+- [x] Re-run focused GameTests after the Phase 6 corrections.
+- [x] Confirm all 26 required Player Hunter/runtime GameTests pass and the JAR packaging job completes.
 - [ ] User-side client check: verify armor/weapon appearance, pose transitions, ranged animation, and multiplayer synchronization.
 - [ ] Balance check in a disposable survival world: spawn rarity, group size, potion frequency, damage and equipment drop rates.
 
 A green CI run is necessary but not a substitute for client visuals, multiplayer behavior, or survival balance. Do not label the feature release-ready until those user-side checks are complete.
+
+
+## Final CI acceptance — 2026-12-05
+- Accepted source head: `b553d03a7706c358bf759d68be338e6f976200f3`.
+- GitHub Actions run #1132: https://github.com/lord-navy-crypto/SWARM-MOBS/actions/runs/47489438347
+- Java 21 compile: passed.
+- Focused unit tests: passed.
+- Runtime GameTests: **26/26 required tests passed**.
+- JAR packaging and custom Nest Core asset verification: passed.
+- Build artifact: `swarm-mobs-b553d03a7706c358bf759d68be338e6f976200f3`, artifact ID `15920320582`, SHA-256 `23309996616ae8b24d832bb77b1b603fa9ca060bddecf6b10e039611c7d9adc6`.
+- This proves the targeted server-side behavior and package integrity. Client visuals, multiplayer synchronization, spawn rarity and survival balance remain user-side checks.
