@@ -67,8 +67,9 @@ GitHub Actions run #1132: https://github.com/lord-navy-crypto/SWARM-MOBS/actions
 
 ### Build artifact
 - Name: `swarm-mobs-b553d03a7706c358bf759d68be338e6f976200f3`
-- Artifact ID: `15920320582`
-- SHA-256: `23309996616ae8b24d832bb77b1b603fa9ca060bddecf6b10e039611c7d9adc6`
+- Latest PR build run #1135 artifact ID: `15920116978`
+- Latest artifact SHA-256: `f5ff49bb580409a703dfdb5a0eff3485b5d304c13ef08f4395e3863c8e81449d`
+- The same source-level 26/26 GameTest, compile and packaging gates passed on the latest PR head.
 - Download through the run's Artifacts section: https://github.com/lord-navy-crypto/SWARM-MOBS/actions/runs/47489438347
 
 ## 5. User-side test checklist
