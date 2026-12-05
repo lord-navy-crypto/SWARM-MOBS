@@ -69,5 +69,7 @@
   "swarmmobs.panel.setting.aiAutoUpdate": "Automatic local AI updates",
   "swarmmobs.panel.tip.aiAutoUpdate": "Requires master, Ollama service and active strategy; adds external model load.",
   "swarmmobs.panel.setting.aiAutoIntervalTicks": "Automatic AI update interval (ticks)",
-  "swarmmobs.panel.tip.aiAutoIntervalTicks": "Larger interval reduces model requests; model load is separate from server tick cost. Range 100–2400; default 200."
+  "swarmmobs.panel.tip.aiAutoIntervalTicks": "Larger interval reduces model requests; model load is separate from server tick cost. Range 100–2400; default 200.",
+  "entity.swarmmobs.player_hunter": "Player Hunter",
+  "item.swarmmobs.player_hunter_spawn_egg": "Player Hunter Spawn Egg"
 }

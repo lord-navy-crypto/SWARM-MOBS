@@ -9,10 +9,12 @@ public final class SwarmGameTestRegistration {
             event.register(SwarmCooperationGameTests.class);
             event.register(SwarmMovementScaleGameTests.class);
             event.register(SwarmAiDimensionGameTests.class);
+            event.register(PlayerHunterGameTests.class);
             return;
         }
         event.register(SwarmRuntimeGameTests.class);
         event.register(ConnectedColonyGameTests.class);
+        event.register(PlayerHunterGameTests.class);
     }
 
     private SwarmGameTestRegistration() {}
