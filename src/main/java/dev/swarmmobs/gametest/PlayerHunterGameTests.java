@@ -222,14 +222,16 @@ public final class PlayerHunterGameTests {
             helper.fail("Hunter threw its spear at close range"); return;
         }
         // Keep both entities inside the 5x4x5 GameTest footprint. The
-        // diagonal corner-to-corner distance is just over six blocks; clear
-        // the narrow ray corridor so the fixture tests the projectile, not
-        // incidental template blocks.
+        // diagonal corner-to-corner distance is just over six blocks. Clear
+        // the test volume above its floor so the fixture cannot inherit
+        // opaque blocks from a template variant.
         Vec3 far = helper.absoluteVec(new Vec3(4.5, 3.5, 4.5));
         player.setPos(far.x, far.y, far.z);
-        for (int step = 0; step <= 4; step++) {
+        for (int x = 0; x < 5; x++) {
             for (int y = 1; y <= 4; y++) {
-                helper.setBlock(new BlockPos(step, y, step), Blocks.AIR);
+                for (int z = 0; z < 5; z++) {
+                    helper.setBlock(new BlockPos(x, y, z), Blocks.AIR);
+                }
             }
         }
         double targetDistance = hunter.distanceToSqr(player);
