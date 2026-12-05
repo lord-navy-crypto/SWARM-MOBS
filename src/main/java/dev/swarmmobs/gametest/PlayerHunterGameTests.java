@@ -20,6 +20,7 @@ import net.minecraft.world.level.GameType;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.CrossbowItem;
+import net.minecraft.world.item.MaceItem;
 import net.minecraft.world.entity.projectile.ThrownTrident;
 import net.minecraft.world.entity.projectile.AbstractArrow;
 import net.minecraft.world.item.Items;
@@ -220,16 +221,22 @@ public final class PlayerHunterGameTests {
         if (hunter.tryThrowStoredTrident(player)) {
             helper.fail("Hunter threw its spear at close range"); return;
         }
-        Vec3 far = helper.absoluteVec(new Vec3(7.5, 1, 1.5));
+        Vec3 far = helper.absoluteVec(new Vec3(9.5, 1, 1.5));
         player.setPos(far.x, far.y, far.z);
+        double targetDistance = hunter.distanceToSqr(player);
+        if (!hunter.hasLineOfSight(player) || targetDistance < 36.0 || targetDistance > 256.0) {
+            helper.fail("Trident fixture must provide a visible target inside the supported 6-16 block range; distanceSqr="
+                    + targetDistance + ", visible=" + hunter.hasLineOfSight(player)); return;
+        }
         if (!hunter.tryThrowStoredTrident(player)) {
-            helper.fail("Hunter failed to transfer spare spear into a visible projectile"); return;
+            helper.fail("Hunter failed to transfer spare spear into a visible projectile; distanceSqr="
+                    + targetDistance + ", visible=" + hunter.hasLineOfSight(player)); return;
         }
         if (hunter.tryThrowStoredTrident(player)) {
             helper.fail("Hunter duplicated its single stored spear"); return;
         }
         var spears = helper.getLevel().getEntitiesOfClass(ThrownTrident.class,
-                hunter.getBoundingBox().inflate(2), spear -> spear.getOwner() == hunter);
+                hunter.getBoundingBox().inflate(16), spear -> spear.getOwner() == hunter);
         if (spears.size() != 1 || spears.get(0).pickup != AbstractArrow.Pickup.ALLOWED
                 || spears.get(0).getWeaponItem().getDamageValue() != 1
                 || !hunter.getMainHandItem().is(Items.IRON_SWORD)) {
@@ -294,11 +301,16 @@ public final class PlayerHunterGameTests {
             helper.fail("Baseline melee hit failed"); return;
         }
         float normalDamage = 100 - normal.getHealth();
-        hunter.fallDistance = 2.8F;
+        hunter.fallDistance = 4.0F;
         hunter.setDeltaMovement(0, -0.3, 0);
+        hunter.setOnGround(false);
+        if (!MaceItem.canSmashAttack(hunter)) {
+            helper.fail("Mace fixture did not enter vanilla's real falling-smash state"); return;
+        }
         if (!hunter.tryDescendingMaceStrike(descending) || hunter.fallDistance != 0
                 || 100 - descending.getHealth() <= normalDamage) {
-            helper.fail("Descending strike did not amplify real damage or reset fall distance on hit"); return;
+            helper.fail("Descending strike did not apply vanilla MaceItem bonus damage and reset fall distance on hit; "
+                    + "normalDamage=" + normalDamage + ", smashDamage=" + (100 - descending.getHealth())); return;
         }
         helper.succeed();
     }
