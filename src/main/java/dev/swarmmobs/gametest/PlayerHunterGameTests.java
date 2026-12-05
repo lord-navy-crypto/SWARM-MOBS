@@ -221,12 +221,13 @@ public final class PlayerHunterGameTests {
         if (hunter.tryThrowStoredTrident(player)) {
             helper.fail("Hunter threw its spear at close range"); return;
         }
-        // Keep both entities inside the 5x4x5 GameTest footprint. The
-        // diagonal corner-to-corner distance is just over six blocks. Clear
-        // the test volume above its floor so the fixture cannot inherit
-        // opaque blocks from a template variant.
+        // Use a real server-side living target for the projectile-transfer
+        // assertion; the mock-player fixture is retained above for the
+        // close-range rejection check.
         Vec3 far = helper.absoluteVec(new Vec3(4.5, 3.5, 4.5));
-        player.setPos(far.x, far.y, far.z);
+        var farTarget = helper.spawn(EntityType.PIG, new BlockPos(4, 3, 4));
+        farTarget.setNoAi(true);
+        farTarget.setPos(far.x, far.y, far.z);
         for (int x = 0; x < 5; x++) {
             for (int y = 1; y <= 4; y++) {
                 for (int z = 0; z < 5; z++) {
@@ -234,16 +235,16 @@ public final class PlayerHunterGameTests {
                 }
             }
         }
-        double targetDistance = hunter.distanceToSqr(player);
-        if (!hunter.hasLineOfSight(player) || targetDistance < 36.0 || targetDistance > 256.0) {
-            helper.fail("Trident fixture must provide a visible target inside the supported 6-16 block range; distanceSqr="
-                    + targetDistance + ", visible=" + hunter.hasLineOfSight(player)); return;
+        double targetDistance = hunter.distanceToSqr(farTarget);
+        if (!hunter.hasLineOfSight(farTarget) || targetDistance < 36.0 || targetDistance > 256.0) {
+            helper.fail("Trident fixture must provide a visible living target inside the supported 6-16 block range; distanceSqr="
+                    + targetDistance + ", visible=" + hunter.hasLineOfSight(farTarget)); return;
         }
-        if (!hunter.tryThrowStoredTrident(player)) {
+        if (!hunter.tryThrowStoredTrident(farTarget)) {
             helper.fail("Hunter failed to transfer spare spear into a visible projectile; distanceSqr="
-                    + targetDistance + ", visible=" + hunter.hasLineOfSight(player)); return;
+                    + targetDistance + ", visible=" + hunter.hasLineOfSight(farTarget)); return;
         }
-        if (hunter.tryThrowStoredTrident(player)) {
+        if (hunter.tryThrowStoredTrident(farTarget)) {
             helper.fail("Hunter duplicated its single stored spear"); return;
         }
         var spears = helper.getLevel().getEntitiesOfClass(ThrownTrident.class,
