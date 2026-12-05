@@ -203,7 +203,7 @@ public final class PlayerHunterGameTests {
     @GameTest(batch = "player_hunter_runtime", templateNamespace = SwarmMobs.MOD_ID,
             template = TEMPLATE, timeoutTicks = 40)
     public static void spareTridentTransfersToRecoverableProjectile(GameTestHelper helper) {
-        PlayerHunter hunter = helper.spawn(SwarmEntities.PLAYER_HUNTER.get(), new BlockPos(1, 1, 1));
+        PlayerHunter hunter = helper.spawn(SwarmEntities.PLAYER_HUNTER.get(), new BlockPos(0, 1, 0));
         hunter.setNoAi(true);
         hunter.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.IRON_SWORD));
         CompoundTag state = new CompoundTag();
@@ -221,11 +221,17 @@ public final class PlayerHunterGameTests {
         if (hunter.tryThrowStoredTrident(player)) {
             helper.fail("Hunter threw its spear at close range"); return;
         }
-        // Keep the target inside the 5x4x5 GameTest footprint. Use clear
-        // vertical separation to reach the supported mid-range without
-        // placing the mock player behind the template's boundary.
-        Vec3 far = helper.absoluteVec(new Vec3(4.5, 6.5, 1.5));
+        // Keep both entities inside the 5x4x5 GameTest footprint. The
+        // diagonal corner-to-corner distance is just over six blocks; clear
+        // the narrow ray corridor so the fixture tests the projectile, not
+        // incidental template blocks.
+        Vec3 far = helper.absoluteVec(new Vec3(4.5, 3.5, 4.5));
         player.setPos(far.x, far.y, far.z);
+        for (int step = 0; step <= 4; step++) {
+            for (int y = 1; y <= 4; y++) {
+                helper.setBlock(new BlockPos(step, y, step), Blocks.AIR);
+            }
+        }
         double targetDistance = hunter.distanceToSqr(player);
         if (!hunter.hasLineOfSight(player) || targetDistance < 36.0 || targetDistance > 256.0) {
             helper.fail("Trident fixture must provide a visible target inside the supported 6-16 block range; distanceSqr="
