@@ -34,6 +34,24 @@ public final class PlayerHunterGameTests {
     @PrefixGameTestTemplate(false)
     @GameTest(batch = "player_hunter_runtime", templateNamespace = SwarmMobs.MOD_ID,
             template = TEMPLATE, timeoutTicks = 20)
+    public static void hunterSocialDeliveryIncludesEverySpecies(GameTestHelper helper) {
+        var input = new java.util.ArrayList<net.minecraft.world.entity.EntityType<?>>();
+        for (int i = 0; i < 20; i++) input.add(EntityType.ZOMBIE);
+        input.add(EntityType.SKELETON);
+        input.add(EntityType.SPIDER);
+        input.add(EntityType.CREEPER);
+        input.add(SwarmEntities.PLAYER_HUNTER.get());
+        var selected = dev.swarmmobs.agent.SwarmSocialDelivery.balanced(input, type -> type, 12);
+        if (selected.size() != 12 || !selected.containsAll(input)
+                || !selected.equals(dev.swarmmobs.agent.SwarmSocialDelivery.balanced(input, type -> type, 12))
+                || !dev.swarmmobs.agent.SwarmSocialDelivery.balanced(input, type -> type, 0).isEmpty()) {
+            helper.fail("Mixed species message delivery lost members or exceeded its budget"); return;
+        }
+        helper.succeed();
+    }
+    @PrefixGameTestTemplate(false)
+    @GameTest(batch = "player_hunter_runtime", templateNamespace = SwarmMobs.MOD_ID,
+            template = TEMPLATE, timeoutTicks = 20)
     public static void hunterCommandRejectsInvalidReports(GameTestHelper helper) {
         if (!dev.swarmmobs.playerhunter.HunterCommandSystem.eligible(true, true, true, true, 5, 20)
                 || dev.swarmmobs.playerhunter.HunterCommandSystem.eligible(false, true, true, true, 5, 20)

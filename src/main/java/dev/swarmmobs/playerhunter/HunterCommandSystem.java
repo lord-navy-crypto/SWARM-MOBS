@@ -1,6 +1,7 @@
 package dev.swarmmobs.playerhunter;
 
 import dev.swarmmobs.agent.SwarmAgentProfiles;
+import dev.swarmmobs.agent.SwarmSocialDelivery;
 import dev.swarmmobs.algorithm.SwarmCommunicationPolicy;
 import dev.swarmmobs.config.SwarmConfig;
 import dev.swarmmobs.data.SwarmAttachments;
@@ -43,9 +44,7 @@ public final class HunterCommandSystem {
         peers.sort(Comparator.comparingDouble((PathfinderMob peer) -> hunter.distanceToSqr(peer))
                 .thenComparing(PathfinderMob::getUUID));
         int accepted = 0;
-        int examined = 0;
-        for (PathfinderMob peer : peers) {
-            if (examined++ >= MAX_REPORTS) break;
+        for (PathfinderMob peer : SwarmSocialDelivery.balanced(peers, PathfinderMob::getType, MAX_REPORTS)) {
             var message = SwarmCommunicationPolicy.maybeTransmit(hunter.getUUID(), peer.getUUID(),
                     observation, now, SwarmConfig.COMMUNICATION_LATENCY_TICKS.get(),
                     SwarmConfig.COMMUNICATION_PACKET_DROP_RATE.get(),
