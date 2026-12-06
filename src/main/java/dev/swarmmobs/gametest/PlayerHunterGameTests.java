@@ -34,6 +34,28 @@ public final class PlayerHunterGameTests {
     @PrefixGameTestTemplate(false)
     @GameTest(batch = "player_hunter_runtime", templateNamespace = SwarmMobs.MOD_ID,
             template = TEMPLATE, timeoutTicks = 20)
+    public static void hunterEncounterRolesAreStable(GameTestHelper helper) {
+        var a = new java.util.UUID(0, 1);
+        var b = new java.util.UUID(0, 2);
+        var c = new java.util.UUID(0, 3);
+        var members = java.util.List.of(
+                new dev.swarmmobs.playerhunter.HunterEncounterPolicy.Member(a, true, true, 0.2),
+                new dev.swarmmobs.playerhunter.HunterEncounterPolicy.Member(b, true, true, 0.9),
+                new dev.swarmmobs.playerhunter.HunterEncounterPolicy.Member(c, true, true, 0.8));
+        var roles = dev.swarmmobs.playerhunter.HunterEncounterPolicy.assign(members);
+        var reversed = new java.util.ArrayList<>(members);
+        java.util.Collections.reverse(reversed);
+        if (!roles.equals(dev.swarmmobs.playerhunter.HunterEncounterPolicy.assign(reversed))
+                || roles.get(0).role() != dev.swarmmobs.playerhunter.HunterEncounterPolicy.Role.RECOVER
+                || roles.get(1).role() != dev.swarmmobs.playerhunter.HunterEncounterPolicy.Role.LEADER
+                || roles.get(2).role() != dev.swarmmobs.playerhunter.HunterEncounterPolicy.Role.RANGED) {
+            helper.fail("Encounter role allocation is unstable"); return;
+        }
+        helper.succeed();
+    }
+    @PrefixGameTestTemplate(false)
+    @GameTest(batch = "player_hunter_runtime", templateNamespace = SwarmMobs.MOD_ID,
+            template = TEMPLATE, timeoutTicks = 20)
     public static void hunterWeaponCommitmentProtectsAttack(GameTestHelper helper) {
         var hunter = helper.spawn(SwarmEntities.PLAYER_HUNTER.get(), new BlockPos(2, 1, 2));
         if (hunter.getMaxHealth() != 56.0F

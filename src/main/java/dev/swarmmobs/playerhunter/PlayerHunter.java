@@ -104,6 +104,8 @@ public final class PlayerHunter extends Monster implements RangedAttackMob {
     private long nextFlankTick;
     private int squadSlot;
     private int squadSize = 1;
+    private HunterEncounterPolicy.Role encounterRole = HunterEncounterPolicy.Role.LEADER;
+    private java.util.UUID encounterTarget;
     private long nextCrossbowShotTick;
     private long nextMaceStrikeTick;
     // A detached single-arrow transaction is exposed to native crossbow loading only.
@@ -439,7 +441,23 @@ public final class PlayerHunter extends Monster implements RangedAttackMob {
         Decision decision = plan.decision();
         maneuver = engagement.stabilizeManeuver(plan.maneuver(), visible,
                 getHealth() / Math.max(1.0F, getMaxHealth()), distance, now);
+        if (!target.getUUID().equals(encounterTarget)) {
+            squadSize = 1;
+            squadSlot = 0;
+            groupLeader = true;
+            encounterRole = HunterEncounterPolicy.Role.LEADER;
+        }
         Weapon selected = decision.weapon();
+        // Encounter role is a preference, not a replacement for personal survival.
+        if (visible && encounterRole == HunterEncounterPolicy.Role.LEADER
+                && squadSize > 1 && distance < 12.0 && (hasWeaponType(SwordItem.class) || hasWeaponType(AxeItem.class))) {
+            selected = targetHasShield && hasWeaponType(AxeItem.class) ? Weapon.AXE
+                    : hasWeaponType(SwordItem.class) ? Weapon.SWORD : Weapon.AXE;
+        } else if (visible && encounterRole == HunterEncounterPolicy.Role.RANGED
+                && distance >= 5.0 && distance <= 16.0 && findArrowSlot() >= 0
+                && hasWeaponType(BowItem.class)) {
+            selected = Weapon.BOW;
+        }
         if (visible && hasWeaponType(MaceItem.class) && !targetHasShield
                 && MaceItem.canSmashAttack(this) && target.getY() < getY()
                 && distance <= 4.5) selected = Weapon.MACE;
@@ -454,8 +472,9 @@ public final class PlayerHunter extends Monster implements RangedAttackMob {
             if (!ItemStack.matches(held, getMainHandItem())) nextWeaponSwitchTick = now + 40;
         }
         // A lone hunter or point man presses rather than orbiting.
-        if (maneuver == Maneuver.FLANK && (squadSize < 2 || squadSlot == 0
-                || distance <= 3.0 || now < nextFlankTick || prefersRangedSupport())) {
+        if (maneuver == Maneuver.FLANK && (squadSize < 2 || groupLeader
+                || distance <= 3.0 || now < nextFlankTick || prefersRangedSupport()
+                || encounterRole == HunterEncounterPolicy.Role.RECOVER)) {
             maneuver = Maneuver.PRESS;
         }
 
@@ -817,24 +836,36 @@ public final class PlayerHunter extends Monster implements RangedAttackMob {
 
     public boolean prefersDirectEngagement(Player target) {
         return hasLineOfSight(target) && (distanceToSqr(target) <= (prefersRangedSupport() ? 256 : 36)
-                || squadSize < 2 || squadSlot == 0);
+                || squadSize < 2 || groupLeader);
     }
 
     private void updateLeadership() {
-        if (getTarget() instanceof Player opponent) {
+        if (getTarget() instanceof Player opponent && opponent.isAlive()
+                && !opponent.isCreative() && !opponent.isSpectator()) {
+            encounterTarget = opponent.getUUID();
             var squad = level().getEntitiesOfClass(PlayerHunter.class,
-                    getBoundingBox().inflate(COMMAND_RADIUS), other -> other.isAlive()
+                    getBoundingBox().inflate(COMMAND_RADIUS), other -> other.isAlive() && !other.isNoAi()
                             && other.getTarget() == opponent);
             if (!squad.contains(this)) squad.add(this);
             squad.sort(java.util.Comparator.comparing(PlayerHunter::getUUID));
             squadSize = squad.size();
             squadSlot = Math.max(0, squad.indexOf(this));
-            groupLeader = squadSlot == 0;
+            var assignments = HunterEncounterPolicy.assign(squad.stream()
+                    .map(h -> new HunterEncounterPolicy.Member(h.getUUID(),
+                            h.hasUsableCrossbow() || (h.hasWeaponType(BowItem.class) && h.findArrowSlot() >= 0),
+                            h.hasWeaponType(SwordItem.class) || h.hasWeaponType(AxeItem.class),
+                            h.getHealth() / Math.max(1.0F, h.getMaxHealth())))
+                    .toList());
+            encounterRole = assignments.stream().filter(a -> a.id().equals(getUUID()))
+                    .findFirst().orElseThrow().role();
+            groupLeader = encounterRole == HunterEncounterPolicy.Role.LEADER;
         } else {
             squadSize = 1;
             squadSlot = 0;
+            encounterTarget = null;
+            encounterRole = HunterEncounterPolicy.Role.LEADER;
         }
-        if (!groupLeader && squadSize <= 1) {
+        if (encounterTarget == null && !groupLeader && squadSize <= 1) {
             PlayerHunter leader = level().getEntitiesOfClass(PlayerHunter.class,
                     getBoundingBox().inflate(COMMAND_RADIUS),
                     other -> other != this && other.groupLeader && other.isAlive())
@@ -852,9 +883,9 @@ public final class PlayerHunter extends Monster implements RangedAttackMob {
         AABB area = getBoundingBox().inflate(COMMAND_RADIUS, 8.0, COMMAND_RADIUS);
         int relayed = 0;
         for (PathfinderMob ally : level().getEntitiesOfClass(PathfinderMob.class, area,
-                candidate -> candidate != this && candidate.isAlive()
+                candidate -> candidate != this && candidate.isAlive() && !candidate.isNoAi()
                         && SwarmAgentProfiles.isSupported(candidate))) {
-            if (ally.getTarget() == null || !ally.getTarget().isAlive()) {
+            if ((ally.getTarget() == null || !ally.getTarget().isAlive()) && ally.hasLineOfSight(target)) {
                 ally.setTarget(target);
                 if (++relayed >= 12) break;
             }
