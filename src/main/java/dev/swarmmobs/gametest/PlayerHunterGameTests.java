@@ -34,6 +34,22 @@ public final class PlayerHunterGameTests {
     @PrefixGameTestTemplate(false)
     @GameTest(batch = "player_hunter_runtime", templateNamespace = SwarmMobs.MOD_ID,
             template = TEMPLATE, timeoutTicks = 20)
+    public static void hunterSocialDeliveryRotatesMembers(GameTestHelper helper) {
+        var input = java.util.stream.IntStream.range(0, 25).boxed().toList();
+        var seen = new java.util.HashSet<Integer>();
+        for (int round = 0; round < 25; round++) {
+            var selected = dev.swarmmobs.agent.SwarmSocialDelivery.balanced(input, n -> n < 24, 4, round);
+            if (selected.size() != 4 || !selected.contains(24)) {
+                helper.fail("Rotating delivery lost species coverage"); return;
+            }
+            seen.addAll(selected);
+        }
+        if (seen.size() != input.size()) { helper.fail("Some members never receive messages"); return; }
+        helper.succeed();
+    }
+    @PrefixGameTestTemplate(false)
+    @GameTest(batch = "player_hunter_runtime", templateNamespace = SwarmMobs.MOD_ID,
+            template = TEMPLATE, timeoutTicks = 20)
     public static void hunterSocialDeliveryIncludesEverySpecies(GameTestHelper helper) {
         var input = new java.util.ArrayList<net.minecraft.world.entity.EntityType<?>>();
         for (int i = 0; i < 20; i++) input.add(EntityType.ZOMBIE);

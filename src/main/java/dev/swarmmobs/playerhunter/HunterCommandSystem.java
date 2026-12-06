@@ -21,7 +21,7 @@ public final class HunterCommandSystem {
         return enabled && leader && direct && validTarget && age >= 0 && age <= memory;
     }
 
-    public static int publishEncounter(PlayerHunter hunter, Player target, double radius) {
+    public static int publishEncounter(PlayerHunter hunter, Player target, double radius, long deliveryRound) {
         if (hunter.level().isClientSide || hunter.isNoAi() || !hunter.isAlive()
                 || !SwarmConfig.ENABLED.get() || !SwarmConfig.COMMUNICATION_ENABLED.get()) return 0;
         var state = hunter.getData(SwarmAttachments.AGENT_STATE.get());
@@ -34,6 +34,7 @@ public final class HunterCommandSystem {
                         now - observation.observationTick(), SwarmConfig.TARGET_MEMORY_TICKS.get())) return 0;
 
         double range = Math.min(radius, SwarmConfig.COMMUNICATION_RADIUS.get());
+        if (!Double.isFinite(range) || range <= 0) return 0;
         var peers = hunter.level().getEntitiesOfClass(PathfinderMob.class,
                 hunter.getBoundingBox().inflate(range, 8.0, range),
                 peer -> peer != hunter && peer.isAlive() && !peer.isNoAi()
@@ -44,7 +45,7 @@ public final class HunterCommandSystem {
         peers.sort(Comparator.comparingDouble((PathfinderMob peer) -> hunter.distanceToSqr(peer))
                 .thenComparing(PathfinderMob::getUUID));
         int accepted = 0;
-        for (PathfinderMob peer : SwarmSocialDelivery.balanced(peers, PathfinderMob::getType, MAX_REPORTS)) {
+        for (PathfinderMob peer : SwarmSocialDelivery.balanced(peers, PathfinderMob::getType, MAX_REPORTS, deliveryRound)) {
             var message = SwarmCommunicationPolicy.maybeTransmit(hunter.getUUID(), peer.getUUID(),
                     observation, now, SwarmConfig.COMMUNICATION_LATENCY_TICKS.get(),
                     SwarmConfig.COMMUNICATION_PACKET_DROP_RATE.get(),

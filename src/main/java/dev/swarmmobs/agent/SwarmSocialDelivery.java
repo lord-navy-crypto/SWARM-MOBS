@@ -8,10 +8,19 @@ import java.util.function.Function;
 /** Bounded, stable cross-species delivery of shared game encounter messages. */
 public final class SwarmSocialDelivery {
     public static <T, K> List<T> balanced(List<T> ordered, Function<T, K> species, int limit) {
+        return balanced(ordered, species, limit, 0);
+    }
+
+    public static <T, K> List<T> balanced(List<T> ordered, Function<T, K> species, int limit, long round) {
         if (limit <= 0) return List.of();
         var groups = new LinkedHashMap<K, java.util.ArrayDeque<T>>();
         for (T member : ordered) {
             groups.computeIfAbsent(species.apply(member), key -> new java.util.ArrayDeque<>()).add(member);
+        }
+        // Rotate each species independently so distant members are not permanently skipped.
+        for (var group : groups.values()) {
+            int offset = Math.floorMod(round, group.size());
+            for (int i = 0; i < offset; i++) group.addLast(group.removeFirst());
         }
         var result = new ArrayList<T>();
         while (result.size() < limit && !groups.isEmpty()) {

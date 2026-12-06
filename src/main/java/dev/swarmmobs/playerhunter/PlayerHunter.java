@@ -880,7 +880,8 @@ public final class PlayerHunter extends Monster implements RangedAttackMob {
             return;
         }
 
-        HunterCommandSystem.publishEncounter(this, target, COMMAND_RADIUS);
+        HunterCommandSystem.publishEncounter(this, target, COMMAND_RADIUS,
+                level().getGameTime() / COMMAND_INTERVAL_TICKS);
     }
 
     private void pickUpUsefulItems() {
