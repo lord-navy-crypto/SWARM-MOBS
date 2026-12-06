@@ -113,7 +113,8 @@ public final class PlayerHunter extends Zombie implements RangedAttackMob {
     }
 
     public static AttributeSupplier.Builder createAttributes() {
-        return Monster.createMonsterAttributes()
+        // Inherited Zombie.finalizeSpawn requires SPAWN_REINFORCEMENTS_CHANCE.
+        return Zombie.createAttributes()
                 .add(Attributes.MAX_HEALTH, 46.0)
                 .add(Attributes.MOVEMENT_SPEED, 0.32)
                 .add(Attributes.ATTACK_DAMAGE, 8.0)
