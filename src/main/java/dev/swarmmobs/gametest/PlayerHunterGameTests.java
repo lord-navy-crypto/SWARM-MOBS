@@ -33,6 +33,20 @@ public final class PlayerHunterGameTests {
     private static final String TEMPLATE = "empty5x4x5";
     @PrefixGameTestTemplate(false)
     @GameTest(batch = "player_hunter_runtime", templateNamespace = SwarmMobs.MOD_ID,
+            template = TEMPLATE, timeoutTicks = 20)
+    public static void hunterWeaponCommitmentProtectsAttack(GameTestHelper helper) {
+        var hunter = helper.spawn(SwarmEntities.PLAYER_HUNTER.get(), new BlockPos(2, 1, 2));
+        if (hunter.getMaxHealth() != 56.0F
+                || dev.swarmmobs.playerhunter.PlayerHunterTacticsPolicy.canChangeWeapon(10, 40, false, false)
+                || dev.swarmmobs.playerhunter.PlayerHunterTacticsPolicy.canChangeWeapon(50, 40, false, true)
+                || !dev.swarmmobs.playerhunter.PlayerHunterTacticsPolicy.canChangeWeapon(10, 40, true, false)
+                || !dev.swarmmobs.playerhunter.PlayerHunterTacticsPolicy.canChangeWeapon(40, 40, false, false)) {
+            helper.fail("Elite attributes or weapon commitment regression"); return;
+        }
+        helper.succeed();
+    }
+    @PrefixGameTestTemplate(false)
+    @GameTest(batch = "player_hunter_runtime", templateNamespace = SwarmMobs.MOD_ID,
             template = TEMPLATE, timeoutTicks = 40)
     public static void playerHunterRealSummonUsesIndependentSpawn(GameTestHelper helper) {
         var level = helper.getLevel();

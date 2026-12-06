@@ -241,5 +241,9 @@ public final class PlayerHunterTacticsPolicy {
         }
     }
 
+    public static boolean canChangeWeapon(long now, long ready, boolean depleted, boolean drawing) {
+        return !drawing && (depleted || now >= ready);
+    }
+
     private PlayerHunterTacticsPolicy() {}
 }

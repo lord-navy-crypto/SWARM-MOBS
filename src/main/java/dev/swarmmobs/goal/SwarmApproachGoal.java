@@ -124,6 +124,12 @@ public final class SwarmApproachGoal extends Goal {
             return false;
         }
 
+        // A hunter with a clear firing lane or a direct assault window
+        // must not lose MOVE to a decorative formation waypoint.
+        if (mob instanceof dev.swarmmobs.playerhunter.PlayerHunter hunter
+                && mob.getTarget() instanceof Player target && validTarget(target)
+                && hunter.prefersDirectEngagement(target)) return false;
+
         SwarmAgentState state = mob.getData(SwarmAttachments.AGENT_STATE.get());
         if (!state.hasDestination() || state.targetId() == null) {
             return false;
