@@ -34,6 +34,20 @@ public final class PlayerHunterGameTests {
     @PrefixGameTestTemplate(false)
     @GameTest(batch = "player_hunter_runtime", templateNamespace = SwarmMobs.MOD_ID,
             template = TEMPLATE, timeoutTicks = 20)
+    public static void hunterCommandRejectsInvalidReports(GameTestHelper helper) {
+        if (!dev.swarmmobs.playerhunter.HunterCommandSystem.eligible(true, true, true, true, 5, 20)
+                || dev.swarmmobs.playerhunter.HunterCommandSystem.eligible(false, true, true, true, 5, 20)
+                || dev.swarmmobs.playerhunter.HunterCommandSystem.eligible(true, false, true, true, 5, 20)
+                || dev.swarmmobs.playerhunter.HunterCommandSystem.eligible(true, true, false, true, 5, 20)
+                || dev.swarmmobs.playerhunter.HunterCommandSystem.eligible(true, true, true, false, 5, 20)
+                || dev.swarmmobs.playerhunter.HunterCommandSystem.eligible(true, true, true, true, 21, 20)) {
+            helper.fail("Invalid hunter command accepted"); return;
+        }
+        helper.succeed();
+    }
+    @PrefixGameTestTemplate(false)
+    @GameTest(batch = "player_hunter_runtime", templateNamespace = SwarmMobs.MOD_ID,
+            template = TEMPLATE, timeoutTicks = 20)
     public static void hunterEncounterRolesAreStable(GameTestHelper helper) {
         var a = new java.util.UUID(0, 1);
         var b = new java.util.UUID(0, 2);

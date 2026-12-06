@@ -880,16 +880,7 @@ public final class PlayerHunter extends Monster implements RangedAttackMob {
             return;
         }
 
-        AABB area = getBoundingBox().inflate(COMMAND_RADIUS, 8.0, COMMAND_RADIUS);
-        int relayed = 0;
-        for (PathfinderMob ally : level().getEntitiesOfClass(PathfinderMob.class, area,
-                candidate -> candidate != this && candidate.isAlive() && !candidate.isNoAi()
-                        && SwarmAgentProfiles.isSupported(candidate))) {
-            if ((ally.getTarget() == null || !ally.getTarget().isAlive()) && ally.hasLineOfSight(target)) {
-                ally.setTarget(target);
-                if (++relayed >= 12) break;
-            }
-        }
+        HunterCommandSystem.publishEncounter(this, target, COMMAND_RADIUS);
     }
 
     private void pickUpUsefulItems() {
