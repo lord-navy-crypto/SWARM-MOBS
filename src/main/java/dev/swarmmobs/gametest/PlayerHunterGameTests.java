@@ -33,6 +33,21 @@ public final class PlayerHunterGameTests {
     private static final String TEMPLATE = "empty5x4x5";
     @PrefixGameTestTemplate(false)
     @GameTest(batch = "player_hunter_runtime", templateNamespace = SwarmMobs.MOD_ID,
+            template = TEMPLATE, timeoutTicks = 40)
+    public static void playerHunterRealSummonUsesIndependentSpawn(GameTestHelper helper) {
+        var level = helper.getLevel();
+        BlockPos pos = helper.absolutePos(new BlockPos(2, 1, 2));
+        var source = level.getServer().createCommandSourceStack().withLevel(level).withPermission(4);
+        level.getServer().getCommands().performPrefixedCommand(source,
+                "summon swarmmobs:player_hunter " + pos.getX() + " " + pos.getY() + " " + pos.getZ());
+        var hunters = level.getEntitiesOfClass(PlayerHunter.class, new net.minecraft.world.phys.AABB(pos).inflate(2));
+        if (hunters.size() != 1 || hunters.get(0).getMainHandItem().isEmpty()) {
+            helper.fail("Actual summon failed to initialize independent hunter"); return;
+        }
+        helper.succeed();
+    }
+    @PrefixGameTestTemplate(false)
+    @GameTest(batch = "player_hunter_runtime", templateNamespace = SwarmMobs.MOD_ID,
             template = TEMPLATE, timeoutTicks = 30)
     public static void playerHunterRegistersAsEliteSwarmAgentAndMorphsSafely(GameTestHelper helper) {
         PlayerHunter hunter = helper.spawn(SwarmEntities.PLAYER_HUNTER.get(), new BlockPos(2, 1, 2));

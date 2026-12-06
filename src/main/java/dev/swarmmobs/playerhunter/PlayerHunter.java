@@ -37,7 +37,13 @@ import net.minecraft.world.entity.ai.goal.Goal;
 import net.minecraft.world.level.pathfinder.Path;
 import net.minecraft.world.entity.monster.Monster;
 import net.minecraft.world.entity.monster.RangedAttackMob;
-import net.minecraft.world.entity.monster.Zombie;
+import net.minecraft.world.entity.ai.goal.FloatGoal;
+import net.minecraft.world.entity.ai.goal.MeleeAttackGoal;
+import net.minecraft.world.entity.ai.goal.RandomStrollGoal;
+import net.minecraft.world.entity.ai.goal.LookAtPlayerGoal;
+import net.minecraft.world.entity.ai.goal.RandomLookAroundGoal;
+import net.minecraft.world.entity.ai.goal.target.HurtByTargetGoal;
+import net.minecraft.world.entity.ai.goal.target.NearestAttackableTargetGoal;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.projectile.AbstractArrow;
 import net.minecraft.world.entity.projectile.ProjectileUtil;
@@ -73,10 +79,10 @@ import net.minecraft.util.RandomSource;
 import java.util.EnumSet;
 
 /**
- * Rare elite hostile mob that borrows the existing Zombie swarm-navigation
+ * Rare elite hostile mob that uses the shared swarm-navigation
  * bridge while running its own bounded player-style combat controller.
  */
-public final class PlayerHunter extends Zombie implements RangedAttackMob {
+public final class PlayerHunter extends Monster implements RangedAttackMob {
     private static final int ARSENAL_SIZE = 12;
     private static final int BRAIN_INTERVAL_TICKS = 6;
     private static final int PICKUP_INTERVAL_TICKS = 20;
@@ -106,15 +112,13 @@ public final class PlayerHunter extends Zombie implements RangedAttackMob {
     private BlockPos temporaryLavaPos;
     private long temporaryLavaExpiresAt = Long.MIN_VALUE;
 
-    public PlayerHunter(EntityType<? extends Zombie> type, Level level) {
+    public PlayerHunter(EntityType<? extends Monster> type, Level level) {
         super(type, level);
         setCanPickUpLoot(false);
-        setCanBreakDoors(false);
     }
 
     public static AttributeSupplier.Builder createAttributes() {
-        // Inherited Zombie.finalizeSpawn requires SPAWN_REINFORCEMENTS_CHANCE.
-        return Zombie.createAttributes()
+        return Monster.createMonsterAttributes()
                 .add(Attributes.MAX_HEALTH, 46.0)
                 .add(Attributes.MOVEMENT_SPEED, 0.32)
                 .add(Attributes.ATTACK_DAMAGE, 8.0)
@@ -141,21 +145,20 @@ public final class PlayerHunter extends Zombie implements RangedAttackMob {
 
     @Override
     protected void registerGoals() {
-        super.registerGoals();
+        goalSelector.addGoal(0, new FloatGoal(this));
         // This only becomes active while the tactical controller has selected a bow.
         goalSelector.addGoal(0, new HunterManeuverGoal());
         goalSelector.addGoal(1, new RangedBowAttackGoal<>(this, 1.05, 20, 16.0F));
         goalSelector.addGoal(1, new HunterCrossbowGoal());
-    }
-
-    @Override
-    protected boolean isSunSensitive() {
-        return false;
-    }
-
-    @Override
-    protected boolean convertsInWater() {
-        return false;
+        goalSelector.addGoal(2, new MeleeAttackGoal(this, 1.1, false) {
+            @Override public boolean canUse() { return !prefersRangedSupport() && super.canUse(); }
+            @Override public boolean canContinueToUse() { return !prefersRangedSupport() && super.canContinueToUse(); }
+        });
+        goalSelector.addGoal(5, new RandomStrollGoal(this, 0.8));
+        goalSelector.addGoal(6, new LookAtPlayerGoal(this, Player.class, 12.0F));
+        goalSelector.addGoal(7, new RandomLookAroundGoal(this));
+        targetSelector.addGoal(1, new HurtByTargetGoal(this));
+        targetSelector.addGoal(2, new NearestAttackableTargetGoal<>(this, Player.class, true));
     }
 
     @Override
@@ -165,6 +168,7 @@ public final class PlayerHunter extends Zombie implements RangedAttackMob {
         SpawnGroupData result = super.finalizeSpawn(level, difficulty, reason, groupData);
         groupLeader = firstInSpawnPack;
         initializeCombatLoadout();
+        setHealth(getMaxHealth());
         return result;
     }
 
@@ -1135,7 +1139,7 @@ public final class PlayerHunter extends Zombie implements RangedAttackMob {
 
     /**
      * Uses the vanilla MaceItem damage-bonus calculation for a real descending
-     * hit. Zombie.doHurtTarget does not run the player weapon-bonus hook, so
+     * hit. Mob.doHurtTarget does not run the player weapon-bonus hook, so
      * the bonus must be applied in the same single damage event here.
      */
     public boolean tryDescendingMaceStrike(LivingEntity target) {

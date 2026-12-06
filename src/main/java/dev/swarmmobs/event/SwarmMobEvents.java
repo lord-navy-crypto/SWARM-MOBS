@@ -135,7 +135,7 @@ public final class SwarmMobEvents {
         mob.goalSelector.addGoal(1, new SwarmApproachGoal(mob));
         // Mobilization is intentionally below all direct combat handoffs.
         mob.goalSelector.addGoal(5, new SwarmColonyRallyGoal(mob));
-        if (mob instanceof Zombie builder && !(mob instanceof PlayerHunter)) {
+        if (mob instanceof Zombie builder) {
             mob.goalSelector.addGoal(2, new SwarmIdleNestGoal(builder));
             // Voluntary local-worker foraging yields to vanilla combat and
             // high-priority engineering, and is OFF until explicitly enabled.
