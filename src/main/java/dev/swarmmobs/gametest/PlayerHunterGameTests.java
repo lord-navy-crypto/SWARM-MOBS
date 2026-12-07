@@ -34,6 +34,19 @@ public final class PlayerHunterGameTests {
     @PrefixGameTestTemplate(false)
     @GameTest(batch = "player_hunter_runtime", templateNamespace = SwarmMobs.MOD_ID,
             template = TEMPLATE, timeoutTicks = 20)
+    public static void socialCommunicationRejectsInvalidRange(GameTestHelper helper) {
+        if (!dev.swarmmobs.algorithm.SwarmCommunicationPolicy.withinRange(25, 5)
+                || dev.swarmmobs.algorithm.SwarmCommunicationPolicy.withinRange(-1, 5)
+                || dev.swarmmobs.algorithm.SwarmCommunicationPolicy.withinRange(1, Double.POSITIVE_INFINITY)
+                || dev.swarmmobs.algorithm.SwarmCommunicationPolicy.withinRange(Double.NaN, 5)
+                || dev.swarmmobs.algorithm.SwarmCommunicationPolicy.withinRange(26, 5)) {
+            helper.fail("Invalid communication range accepted"); return;
+        }
+        helper.succeed();
+    }
+    @PrefixGameTestTemplate(false)
+    @GameTest(batch = "player_hunter_runtime", templateNamespace = SwarmMobs.MOD_ID,
+            template = TEMPLATE, timeoutTicks = 20)
     public static void socialDeliveryRotatesSpeciesUnderSmallBudget(GameTestHelper helper) {
         var input = java.util.List.of(0, 1, 2, 3, 4);
         var seen = new java.util.HashSet<Integer>();
