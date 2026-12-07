@@ -35,7 +35,8 @@ public final class SwarmCommunicationPolicy {
             double packetDropRate,
             int experimentSeed
     ) {
-        if (senderId == null || receiverId == null || observation == null) {
+        if (senderId == null || receiverId == null || observation == null
+                || !Double.isFinite(packetDropRate) || sentTick < 0) {
             return Optional.empty();
         }
 
@@ -58,7 +59,9 @@ public final class SwarmCommunicationPolicy {
             }
         }
 
-        long deliverTick = sentTick + Math.max(0, latencyTicks);
+        long latency = Math.max(0, latencyTicks);
+        if (sentTick > Long.MAX_VALUE - latency) return Optional.empty();
+        long deliverTick = sentTick + latency;
         return Optional.of(new TargetMessage(
                 senderId,
                 observation,
@@ -68,7 +71,8 @@ public final class SwarmCommunicationPolicy {
     }
 
     public static boolean withinRange(double distanceSquared, double communicationRadius) {
-        if (communicationRadius <= 0.0) {
+        if (!Double.isFinite(communicationRadius) || communicationRadius <= 0.0
+                || !Double.isFinite(distanceSquared) || distanceSquared < 0.0) {
             return false;
         }
         return distanceSquared <= communicationRadius * communicationRadius;

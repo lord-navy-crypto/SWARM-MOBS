@@ -71,6 +71,8 @@ public final class SwarmApproachGoal extends Goal {
     private final PathfinderMob mob;
     private double progressSampleX;
     private double progressSampleZ;
+    private double progressSampleY;
+    private double progressSampleCommandY = Double.NaN;
     private long progressSampleTick = Long.MIN_VALUE;
     private double progressSampleDestinationX;
     private double progressSampleDestinationZ;
@@ -120,21 +122,45 @@ public final class SwarmApproachGoal extends Goal {
 
     @Override
     public boolean canUse() {
-        if (!SwarmConfig.ENABLED.get() || !SwarmAgentProfiles.isSupported(mob)) {
+        if (!SwarmConfig.ENABLED.get() || !SwarmAgentProfiles.isSupported(mob)
+                || mob.isNoAi() || !mob.isAlive()
+                || (mob.getTarget() != null && mob.getTarget().isAlive()
+                    && !(mob.getTarget() instanceof Player))) {
             return false;
         }
 
+        // A hunter with a clear firing lane or a direct assault window
+        // must not lose MOVE to a decorative formation waypoint.
+        if (mob instanceof dev.swarmmobs.playerhunter.PlayerHunter hunter
+                && mob.getTarget() instanceof Player target && validTarget(target)
+                && hunter.prefersDirectEngagement(target)) return false;
+
         SwarmAgentState state = mob.getData(SwarmAttachments.AGENT_STATE.get());
+        // An active native fuse owns movement even if the swarm observation
+        // has expired or the planner is currently searching.
+        if (mob instanceof Creeper creeper
+                && (creeper.isIgnited() || creeper.getSwellDir() > 0)) {
+            return false;
+        }
+
         if (!state.hasDestination() || state.targetId() == null) {
+            return false;
+        }
+
+        // A native target change can occur between planner ticks. Never let
+        // the previous player's route hold MOVE against the new target.
+        if (mob.getTarget() instanceof Player current
+                && (!validTarget(current) || !state.targetId().equals(current.getUUID()))) {
             return false;
         }
 
         if (state.behaviorMode() == SwarmBehaviorMode.SEARCH) {
             double tolerance = SwarmConfig.SEARCH_ARRIVAL_TOLERANCE.get();
+            TargetObservation observation = state.targetObservation();
+            double searchY = observation != null && observation.hasFinitePosition()
+                    ? observation.y() : mob.getY();
             return mob.distanceToSqr(
-                    state.destinationX(),
-                    mob.getY(),
-                    state.destinationZ()
+                    state.destinationX(), searchY, state.destinationZ()
             ) > tolerance * tolerance;
         }
 
@@ -1013,36 +1039,7 @@ public final class SwarmApproachGoal extends Goal {
     }
 
     private boolean isProbeBlocked(ServerLevel level, double x, double z) {
-        int minY = (int) Math.floor(mob.getY());
-        int maxY = Math.max(minY, (int) Math.floor(mob.getY() + mob.getBbHeight() - 0.01));
-
-        for (int y = minY; y <= maxY; y++) {
-            BlockPos pos = BlockPos.containing(x, y, z);
-            if (!level.getBlockState(pos).getCollisionShape(level, pos).isEmpty()) {
-                return true;
-            }
-        }
-
-        if (!SwarmConfig.NAV_WALKABILITY_ENABLED.get()) {
-            return false;
-        }
-
-        BlockPos footPos = BlockPos.containing(x, minY, z);
-        if (level.getFluidState(footPos).is(FluidTags.WATER)) {
-            return false;
-        }
-
-        int maxDrop = SwarmConfig.NAV_MAX_PROBE_DROP_BLOCKS.get();
-        for (int depth = 0; depth <= maxDrop; depth++) {
-            BlockPos supportPos = BlockPos.containing(x, minY - 1 - depth, z);
-            boolean supported =
-                    !level.getBlockState(supportPos).getCollisionShape(level, supportPos).isEmpty()
-                            || level.getFluidState(supportPos).is(FluidTags.WATER);
-            if (supported) return false;
-        }
-
-        // No per-probe boolean[] allocation; stop at the first valid support.
-        return true;
+        return isProbeBlockedAtY(level, x, mob.getY(), z);
     }
 
     private boolean isProbeBlockedAtY(
@@ -1271,6 +1268,17 @@ public final class SwarmApproachGoal extends Goal {
             return;
         }
 
+        // Spider climbing is real movement even with unchanged X/Z.
+        // Only credit vertical motion toward the accepted command height.
+        if (mob instanceof Spider && Double.isFinite(progressSampleCommandY)
+                && Math.abs(lastCommandY - progressSampleCommandY) <= 0.5
+                && Math.abs(progressSampleCommandY - progressSampleY)
+                    - Math.abs(progressSampleCommandY - mob.getY())
+                    >= SwarmConfig.NAV_STUCK_MIN_PROGRESS.get()) {
+            resetProgressSample();
+            return;
+        }
+
         double remaining = Math.hypot(
                 state.destinationX() - mob.getX(),
                 state.destinationZ() - mob.getZ()
@@ -1365,6 +1373,8 @@ public final class SwarmApproachGoal extends Goal {
 
     private void resetProgressSample() {
         progressSampleX = mob.getX();
+        progressSampleY = mob.getY();
+        progressSampleCommandY = commandIssued ? lastCommandY : Double.NaN;
         progressSampleZ = mob.getZ();
         SwarmAgentState state = mob.getData(SwarmAttachments.AGENT_STATE.get());
         progressSampleHasDestination = state.hasDestination();

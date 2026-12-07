@@ -114,6 +114,10 @@ public final class SwarmMobEvents {
             return;
         }
 
+        // EntityJoinLevelEvent can recur for the same entity instance (dimension transfers).
+        if (mob.goalSelector.getAvailableGoals().stream()
+                .anyMatch(wrapped -> wrapped.getGoal() instanceof SwarmApproachGoal)) return;
+
         if (mob instanceof Skeleton skeleton) {
             mob.goalSelector.addGoal(0, new SwarmSkeletonBowGoal(skeleton));
         } else if (mob instanceof Creeper creeper) {
@@ -135,7 +139,7 @@ public final class SwarmMobEvents {
         mob.goalSelector.addGoal(1, new SwarmApproachGoal(mob));
         // Mobilization is intentionally below all direct combat handoffs.
         mob.goalSelector.addGoal(5, new SwarmColonyRallyGoal(mob));
-        if (mob instanceof Zombie builder && !(mob instanceof PlayerHunter)) {
+        if (mob instanceof Zombie builder) {
             mob.goalSelector.addGoal(2, new SwarmIdleNestGoal(builder));
             // Voluntary local-worker foraging yields to vanilla combat and
             // high-priority engineering, and is OFF until explicitly enabled.
@@ -206,6 +210,15 @@ public final class SwarmMobEvents {
         }
 
         state.scheduleNextPlan(gameTick, interval);
+
+        // Preserve native non-player encounters (e.g. skeleton retaliation).
+        if (mob.getTarget() != null && mob.getTarget().isAlive()
+                && !(mob.getTarget() instanceof Player)) {
+            state.updateEngagement(false, false, gameTick);
+            state.forgetTarget();
+            state.clearLocalPlan(0);
+            return;
+        }
 
         var neighbors = findNearbyPeers(level, mob);
         List<PathfinderMob> movementNeighbors = neighbors.movement();

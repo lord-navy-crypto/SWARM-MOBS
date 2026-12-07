@@ -103,6 +103,10 @@ The GitHub Actions pipeline compiles against Minecraft 1.21.1 / NeoForge 21.1.24
 The old AI CoWork implementation is no longer developed on `main`. Use the archive branch above if historical AI CoWork source is needed.
 
 
+## Player Hunter final acceptance
+
+Player Hunter's consolidated feature summary, final 26/26 GameTest evidence, artifact digest and user-side test checklist are recorded in [PLAYER_HUNTER_FINAL_ACCEPTANCE.md](docs/PLAYER_HUNTER_FINAL_ACCEPTANCE.md). Automated server acceptance passed on the follow-up branch; client visuals, multiplayer and survival balance remain pending user testing.
+
 ## Local AI Shadow Mode
 
 v0.10 introduces an optional local-only Ollama strategy advisor. It is **OFF by default** and **never applies recommendations to movement, combat, navigation, or swarm parameters**.

@@ -37,7 +37,13 @@ import net.minecraft.world.entity.ai.goal.Goal;
 import net.minecraft.world.level.pathfinder.Path;
 import net.minecraft.world.entity.monster.Monster;
 import net.minecraft.world.entity.monster.RangedAttackMob;
-import net.minecraft.world.entity.monster.Zombie;
+import net.minecraft.world.entity.ai.goal.FloatGoal;
+import net.minecraft.world.entity.ai.goal.MeleeAttackGoal;
+import net.minecraft.world.entity.ai.goal.RandomStrollGoal;
+import net.minecraft.world.entity.ai.goal.LookAtPlayerGoal;
+import net.minecraft.world.entity.ai.goal.RandomLookAroundGoal;
+import net.minecraft.world.entity.ai.goal.target.HurtByTargetGoal;
+import net.minecraft.world.entity.ai.goal.target.NearestAttackableTargetGoal;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.projectile.AbstractArrow;
 import net.minecraft.world.entity.projectile.ProjectileUtil;
@@ -73,10 +79,10 @@ import net.minecraft.util.RandomSource;
 import java.util.EnumSet;
 
 /**
- * Rare elite hostile mob that borrows the existing Zombie swarm-navigation
+ * Rare elite hostile mob that uses the shared swarm-navigation
  * bridge while running its own bounded player-style combat controller.
  */
-public final class PlayerHunter extends Zombie implements RangedAttackMob {
+public final class PlayerHunter extends Monster implements RangedAttackMob {
     private static final int ARSENAL_SIZE = 12;
     private static final int BRAIN_INTERVAL_TICKS = 6;
     private static final int PICKUP_INTERVAL_TICKS = 20;
@@ -94,6 +100,12 @@ public final class PlayerHunter extends Zombie implements RangedAttackMob {
     private long nextSurvivalTick;
     private long nextOffenseTick;
     private long nextManeuverTick;
+    private long nextWeaponSwitchTick;
+    private long nextFlankTick;
+    private int squadSlot;
+    private int squadSize = 1;
+    private HunterEncounterPolicy.Role encounterRole = HunterEncounterPolicy.Role.LEADER;
+    private java.util.UUID encounterTarget;
     private long nextCrossbowShotTick;
     private long nextMaceStrikeTick;
     // A detached single-arrow transaction is exposed to native crossbow loading only.
@@ -106,18 +118,17 @@ public final class PlayerHunter extends Zombie implements RangedAttackMob {
     private BlockPos temporaryLavaPos;
     private long temporaryLavaExpiresAt = Long.MIN_VALUE;
 
-    public PlayerHunter(EntityType<? extends Zombie> type, Level level) {
+    public PlayerHunter(EntityType<? extends Monster> type, Level level) {
         super(type, level);
         setCanPickUpLoot(false);
-        setCanBreakDoors(false);
     }
 
     public static AttributeSupplier.Builder createAttributes() {
         return Monster.createMonsterAttributes()
-                .add(Attributes.MAX_HEALTH, 46.0)
+                .add(Attributes.MAX_HEALTH, 56.0)
                 .add(Attributes.MOVEMENT_SPEED, 0.32)
-                .add(Attributes.ATTACK_DAMAGE, 8.0)
-                .add(Attributes.ARMOR, 8.0)
+                .add(Attributes.ATTACK_DAMAGE, 9.0)
+                .add(Attributes.ARMOR, 10.0)
                 .add(Attributes.ARMOR_TOUGHNESS, 2.0)
                 .add(Attributes.FOLLOW_RANGE, 48.0)
                 .add(Attributes.KNOCKBACK_RESISTANCE, 0.25);
@@ -140,21 +151,20 @@ public final class PlayerHunter extends Zombie implements RangedAttackMob {
 
     @Override
     protected void registerGoals() {
-        super.registerGoals();
+        goalSelector.addGoal(0, new FloatGoal(this));
         // This only becomes active while the tactical controller has selected a bow.
         goalSelector.addGoal(0, new HunterManeuverGoal());
         goalSelector.addGoal(1, new RangedBowAttackGoal<>(this, 1.05, 20, 16.0F));
         goalSelector.addGoal(1, new HunterCrossbowGoal());
-    }
-
-    @Override
-    protected boolean isSunSensitive() {
-        return false;
-    }
-
-    @Override
-    protected boolean convertsInWater() {
-        return false;
+        goalSelector.addGoal(2, new MeleeAttackGoal(this, 1.1, false) {
+            @Override public boolean canUse() { return !prefersRangedSupport() && super.canUse(); }
+            @Override public boolean canContinueToUse() { return !prefersRangedSupport() && super.canContinueToUse(); }
+        });
+        goalSelector.addGoal(5, new RandomStrollGoal(this, 0.8));
+        goalSelector.addGoal(6, new LookAtPlayerGoal(this, Player.class, 12.0F));
+        goalSelector.addGoal(7, new RandomLookAroundGoal(this));
+        targetSelector.addGoal(1, new HurtByTargetGoal(this));
+        targetSelector.addGoal(2, new NearestAttackableTargetGoal<>(this, Player.class, true));
     }
 
     @Override
@@ -164,6 +174,7 @@ public final class PlayerHunter extends Zombie implements RangedAttackMob {
         SpawnGroupData result = super.finalizeSpawn(level, difficulty, reason, groupData);
         groupLeader = firstInSpawnPack;
         initializeCombatLoadout();
+        setHealth(getMaxHealth());
         return result;
     }
 
@@ -430,11 +441,42 @@ public final class PlayerHunter extends Zombie implements RangedAttackMob {
         Decision decision = plan.decision();
         maneuver = engagement.stabilizeManeuver(plan.maneuver(), visible,
                 getHealth() / Math.max(1.0F, getMaxHealth()), distance, now);
+        if (!target.getUUID().equals(encounterTarget)) {
+            squadSize = 1;
+            squadSlot = 0;
+            groupLeader = true;
+            encounterRole = HunterEncounterPolicy.Role.LEADER;
+        }
         Weapon selected = decision.weapon();
+        // Encounter role is a preference, not a replacement for personal survival.
+        if (visible && encounterRole == HunterEncounterPolicy.Role.LEADER
+                && squadSize > 1 && distance < 12.0 && (hasWeaponType(SwordItem.class) || hasWeaponType(AxeItem.class))) {
+            selected = targetHasShield && hasWeaponType(AxeItem.class) ? Weapon.AXE
+                    : hasWeaponType(SwordItem.class) ? Weapon.SWORD : Weapon.AXE;
+        } else if (visible && encounterRole == HunterEncounterPolicy.Role.RANGED
+                && distance >= 5.0 && distance <= 16.0 && findArrowSlot() >= 0
+                && hasWeaponType(BowItem.class)) {
+            selected = Weapon.BOW;
+        }
         if (visible && hasWeaponType(MaceItem.class) && !targetHasShield
                 && MaceItem.canSmashAttack(this) && target.getY() < getY()
                 && distance <= 4.5) selected = Weapon.MACE;
-        switchWeaponType(selected);
+        // Keep the current weapon through its attack cycle; escape an empty
+        // ranged weapon immediately, but never interrupt a live draw.
+        ItemStack held = getMainHandItem();
+        boolean depleted = held.isEmpty() || (held.getItem() instanceof BowItem && findArrowSlot() < 0)
+                || (held.getItem() instanceof CrossbowItem && !CrossbowItem.isCharged(held) && findArrowSlot() < 0);
+        if (PlayerHunterTacticsPolicy.canChangeWeapon(now, nextWeaponSwitchTick, depleted,
+                isUsingItem() && getUsedItemHand() == InteractionHand.MAIN_HAND)) {
+            switchWeaponType(selected);
+            if (!ItemStack.matches(held, getMainHandItem())) nextWeaponSwitchTick = now + 40;
+        }
+        // A lone hunter or point man presses rather than orbiting.
+        if (maneuver == Maneuver.FLANK && (squadSize < 2 || groupLeader
+                || distance <= 3.0 || now < nextFlankTick || prefersRangedSupport()
+                || encounterRole == HunterEncounterPolicy.Role.RECOVER)) {
+            maneuver = Maneuver.PRESS;
+        }
 
         if (decision.raiseShield() && !prefersRangedSupport()
                 && !getOffhandItem().is(Items.TOTEM_OF_UNDYING)) {
@@ -792,8 +834,38 @@ public final class PlayerHunter extends Zombie implements RangedAttackMob {
         }
     }
 
+    public boolean prefersDirectEngagement(Player target) {
+        return hasLineOfSight(target) && (distanceToSqr(target) <= (prefersRangedSupport() ? 256 : 36)
+                || squadSize < 2 || groupLeader);
+    }
+
     private void updateLeadership() {
-        if (!groupLeader) {
+        if (getTarget() instanceof Player opponent && opponent.isAlive()
+                && !opponent.isCreative() && !opponent.isSpectator()) {
+            encounterTarget = opponent.getUUID();
+            var squad = level().getEntitiesOfClass(PlayerHunter.class,
+                    getBoundingBox().inflate(COMMAND_RADIUS), other -> other.isAlive() && !other.isNoAi()
+                            && other.getTarget() == opponent);
+            if (!squad.contains(this)) squad.add(this);
+            squad.sort(java.util.Comparator.comparing(PlayerHunter::getUUID));
+            squadSize = squad.size();
+            squadSlot = Math.max(0, squad.indexOf(this));
+            var assignments = HunterEncounterPolicy.assign(squad.stream()
+                    .map(h -> new HunterEncounterPolicy.Member(h.getUUID(),
+                            h.hasUsableCrossbow() || (h.hasWeaponType(BowItem.class) && h.findArrowSlot() >= 0),
+                            h.hasWeaponType(SwordItem.class) || h.hasWeaponType(AxeItem.class),
+                            h.getHealth() / Math.max(1.0F, h.getMaxHealth())))
+                    .toList());
+            encounterRole = assignments.stream().filter(a -> a.id().equals(getUUID()))
+                    .findFirst().orElseThrow().role();
+            groupLeader = encounterRole == HunterEncounterPolicy.Role.LEADER;
+        } else {
+            squadSize = 1;
+            squadSlot = 0;
+            encounterTarget = null;
+            encounterRole = HunterEncounterPolicy.Role.LEADER;
+        }
+        if (encounterTarget == null && !groupLeader && squadSize <= 1) {
             PlayerHunter leader = level().getEntitiesOfClass(PlayerHunter.class,
                     getBoundingBox().inflate(COMMAND_RADIUS),
                     other -> other != this && other.groupLeader && other.isAlive())
@@ -808,16 +880,8 @@ public final class PlayerHunter extends Zombie implements RangedAttackMob {
             return;
         }
 
-        AABB area = getBoundingBox().inflate(COMMAND_RADIUS, 8.0, COMMAND_RADIUS);
-        int relayed = 0;
-        for (PathfinderMob ally : level().getEntitiesOfClass(PathfinderMob.class, area,
-                candidate -> candidate != this && candidate.isAlive()
-                        && SwarmAgentProfiles.isSupported(candidate))) {
-            if (ally.getTarget() == null || !ally.getTarget().isAlive()) {
-                ally.setTarget(target);
-                if (++relayed >= 12) break;
-            }
-        }
+        HunterCommandSystem.publishEncounter(this, target, COMMAND_RADIUS,
+                level().getGameTime() / COMMAND_INTERVAL_TICKS);
     }
 
     private void pickUpUsefulItems() {
@@ -1132,20 +1196,36 @@ public final class PlayerHunter extends Zombie implements RangedAttackMob {
         return true;
     }
 
-    /** Use a genuine falling window, never synthesize a fall or teleport above targets. */
+    /**
+     * Uses the vanilla MaceItem damage-bonus calculation for a real descending
+     * hit. Mob.doHurtTarget does not run the player weapon-bonus hook, so
+     * the bonus must be applied in the same single damage event here.
+     */
     public boolean tryDescendingMaceStrike(LivingEntity target) {
         long now = level().getGameTime();
+        ItemStack mace = getMainHandItem();
         if (level().isClientSide || now < nextMaceStrikeTick
-                || !(getMainHandItem().getItem() instanceof MaceItem)
+                || !(mace.getItem() instanceof MaceItem)
                 || target == null || !target.isAlive()
                 || (target instanceof Player player && (player.isCreative() || player.isSpectator()))
                 || target.isBlocking() || !hasLineOfSight(target)
                 || getDeltaMovement().y >= -0.15 || !MaceItem.canSmashAttack(this)
                 || target.getY() >= getY() || distanceToSqr(target) > 6.25) return false;
+
+        DamageSource source = damageSources().mobAttack(this);
+        float baseDamage = (float) getAttributeValue(Attributes.ATTACK_DAMAGE);
+        float smashBonus = mace.getItem().getAttackDamageBonus(target, baseDamage, source);
+        if (!Float.isFinite(smashBonus) || smashBonus <= 0.0F) return false;
+
         nextMaceStrikeTick = now + 24;
         swing(InteractionHand.MAIN_HAND);
-        boolean hit = doHurtTarget(target);
-        if (hit) resetFallDistance();
+        boolean hit = target.hurt(source, baseDamage + smashBonus);
+        if (hit) {
+            mace.hurtAndBreak(1, this, EquipmentSlot.MAINHAND);
+            Vec3 away = target.position().subtract(position()).normalize();
+            target.push(away.x * 0.35, 0.18, away.z * 0.35);
+            resetFallDistance();
+        }
         return hit;
     }
 
@@ -1196,6 +1276,7 @@ public final class PlayerHunter extends Zombie implements RangedAttackMob {
         private Path path;
         private long until;
         private Player opponent;
+        private boolean flanking;
         HunterManeuverGoal() { setFlags(EnumSet.of(Flag.MOVE, Flag.LOOK)); }
         @Override public boolean canUse() {
             long now = level().getGameTime();
@@ -1207,10 +1288,11 @@ public final class PlayerHunter extends Zombie implements RangedAttackMob {
             away = new Vec3(away.x, 0, away.z).normalize();
             if (away.horizontalDistanceSqr() < 0.01) return false;
             Vec3 side = new Vec3(-away.z, 0, away.x);
-            double sign = getRandom().nextBoolean() ? 1 : -1;
+            double sign = (squadSlot & 1) == 0 ? 1 : -1;
             Vec3 first = maneuver == Maneuver.RETREAT ? away.scale(4)
-                    : side.scale(3 * sign).add(away.scale(0.8));
-            Vec3 second = side.scale(-3 * sign).add(away.scale(2));
+                    : side.scale(2.5 * sign).subtract(away.scale(1.5));
+            Vec3 second = maneuver == Maneuver.RETREAT ? away.scale(3).add(side.scale(sign))
+                    : side.scale(1.5 * sign).subtract(away.scale(1.5));
             for (Vec3 offset : new Vec3[]{first, second}) {
                 BlockPos feet = BlockPos.containing(position().add(offset));
                 if (!level().hasChunkAt(feet) || !level().hasChunkAt(feet.below())
@@ -1228,6 +1310,7 @@ public final class PlayerHunter extends Zombie implements RangedAttackMob {
             return false;
         }
         @Override public void start() {
+            flanking = maneuver == Maneuver.FLANK;
             until = level().getGameTime() + 18;
             getNavigation().moveTo(path, 1.15);
         }
@@ -1239,7 +1322,10 @@ public final class PlayerHunter extends Zombie implements RangedAttackMob {
         @Override public void tick() {
             if (opponent != null) getLookControl().setLookAt(opponent, 30.0F, 30.0F);
         }
-        @Override public void stop() { getNavigation().stop(); path = null; opponent = null; }
+        @Override public void stop() {
+            if (flanking) nextFlankTick = level().getGameTime() + 60;
+            getNavigation().stop(); path = null; opponent = null;
+        }
     }
 
     @Override
