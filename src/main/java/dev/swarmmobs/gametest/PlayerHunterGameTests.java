@@ -34,6 +34,20 @@ public final class PlayerHunterGameTests {
     @PrefixGameTestTemplate(false)
     @GameTest(batch = "player_hunter_runtime", templateNamespace = SwarmMobs.MOD_ID,
             template = TEMPLATE, timeoutTicks = 20)
+    public static void socialDeliveryRotatesSpeciesUnderSmallBudget(GameTestHelper helper) {
+        var input = java.util.List.of(0, 1, 2, 3, 4);
+        var seen = new java.util.HashSet<Integer>();
+        for (int round = 0; round < 5; round++) {
+            var selected = dev.swarmmobs.agent.SwarmSocialDelivery.balanced(input, n -> n, 2, round);
+            if (selected.size() != 2) { helper.fail("Delivery exceeded budget"); return; }
+            seen.addAll(selected);
+        }
+        if (!seen.containsAll(input)) { helper.fail("Species excluded by small budget"); return; }
+        helper.succeed();
+    }
+    @PrefixGameTestTemplate(false)
+    @GameTest(batch = "player_hunter_runtime", templateNamespace = SwarmMobs.MOD_ID,
+            template = TEMPLATE, timeoutTicks = 20)
     public static void hunterSocialDeliveryRotatesMembers(GameTestHelper helper) {
         var input = java.util.stream.IntStream.range(0, 25).boxed().toList();
         var seen = new java.util.HashSet<Integer>();
