@@ -72,6 +72,7 @@ public final class SwarmApproachGoal extends Goal {
     private double progressSampleX;
     private double progressSampleZ;
     private double progressSampleY;
+    private double progressSampleCommandY = Double.NaN;
     private long progressSampleTick = Long.MIN_VALUE;
     private double progressSampleDestinationX;
     private double progressSampleDestinationZ;
@@ -155,10 +156,11 @@ public final class SwarmApproachGoal extends Goal {
 
         if (state.behaviorMode() == SwarmBehaviorMode.SEARCH) {
             double tolerance = SwarmConfig.SEARCH_ARRIVAL_TOLERANCE.get();
+            TargetObservation observation = state.targetObservation();
+            double searchY = observation != null && observation.hasFinitePosition()
+                    ? observation.y() : mob.getY();
             return mob.distanceToSqr(
-                    state.destinationX(),
-                    mob.getY(),
-                    state.destinationZ()
+                    state.destinationX(), searchY, state.destinationZ()
             ) > tolerance * tolerance;
         }
 
@@ -1268,9 +1270,10 @@ public final class SwarmApproachGoal extends Goal {
 
         // Spider climbing is real movement even with unchanged X/Z.
         // Only credit vertical motion toward the accepted command height.
-        if (mob instanceof Spider && Double.isFinite(lastCommandY)
-                && Math.abs(lastCommandY - progressSampleY)
-                    - Math.abs(lastCommandY - mob.getY())
+        if (mob instanceof Spider && Double.isFinite(progressSampleCommandY)
+                && Math.abs(lastCommandY - progressSampleCommandY) <= 0.5
+                && Math.abs(progressSampleCommandY - progressSampleY)
+                    - Math.abs(progressSampleCommandY - mob.getY())
                     >= SwarmConfig.NAV_STUCK_MIN_PROGRESS.get()) {
             resetProgressSample();
             return;
@@ -1371,6 +1374,7 @@ public final class SwarmApproachGoal extends Goal {
     private void resetProgressSample() {
         progressSampleX = mob.getX();
         progressSampleY = mob.getY();
+        progressSampleCommandY = commandIssued ? lastCommandY : Double.NaN;
         progressSampleZ = mob.getZ();
         SwarmAgentState state = mob.getData(SwarmAttachments.AGENT_STATE.get());
         progressSampleHasDestination = state.hasDestination();

@@ -34,6 +34,27 @@ public final class PlayerHunterGameTests {
     @PrefixGameTestTemplate(false)
     @GameTest(batch = "player_hunter_runtime", templateNamespace = SwarmMobs.MOD_ID,
             template = TEMPLATE, timeoutTicks = 20)
+    public static void searchArrivalIncludesElevation(GameTestHelper helper) {
+        var spider = helper.spawn(EntityType.SPIDER, new BlockPos(2, 1, 2));
+        var state = spider.getData(dev.swarmmobs.data.SwarmAttachments.AGENT_STATE.get());
+        var id = java.util.UUID.randomUUID();
+        long tick = helper.getLevel().getGameTime();
+        state.rememberTarget(new dev.swarmmobs.algorithm.TargetObservation(id, tick,
+                spider.getX(), spider.getY() + 16, spider.getZ(), 1, 0, 0, 0), false);
+        state.updateLocalPlan(0, 0, dev.swarmmobs.agent.SwarmRole.CHASER,
+                dev.swarmmobs.agent.SwarmBehaviorMode.SEARCH, 4,
+                spider.getX(), spider.getZ(), 0, 0, 0, 0);
+        var approach = new dev.swarmmobs.goal.SwarmApproachGoal(spider);
+        if (!approach.canUse()) { helper.fail("Search stopped below destination"); return; }
+        state.rememberTarget(new dev.swarmmobs.algorithm.TargetObservation(id, tick,
+                spider.getX(), spider.getY(), spider.getZ(), 1, 0, 0, 0), false);
+        if (approach.canUse()) { helper.fail("Search continued after arrival"); return; }
+        helper.succeed();
+    }
+
+    @PrefixGameTestTemplate(false)
+    @GameTest(batch = "player_hunter_runtime", templateNamespace = SwarmMobs.MOD_ID,
+            template = TEMPLATE, timeoutTicks = 20)
     public static void ignitedCreeperRejectsSearchMovement(GameTestHelper helper) {
         var creeper = helper.spawn(EntityType.CREEPER, new BlockPos(2, 1, 2));
         var state = creeper.getData(dev.swarmmobs.data.SwarmAttachments.AGENT_STATE.get());
