@@ -120,7 +120,10 @@ public final class SwarmApproachGoal extends Goal {
 
     @Override
     public boolean canUse() {
-        if (!SwarmConfig.ENABLED.get() || !SwarmAgentProfiles.isSupported(mob)) {
+        if (!SwarmConfig.ENABLED.get() || !SwarmAgentProfiles.isSupported(mob)
+                || mob.isNoAi() || !mob.isAlive()
+                || (mob.getTarget() != null && mob.getTarget().isAlive()
+                    && !(mob.getTarget() instanceof Player))) {
             return false;
         }
 

@@ -34,6 +34,19 @@ public final class PlayerHunterGameTests {
     @PrefixGameTestTemplate(false)
     @GameTest(batch = "player_hunter_runtime", templateNamespace = SwarmMobs.MOD_ID,
             template = TEMPLATE, timeoutTicks = 20)
+    public static void nativeMobGoalRegistrationIsIdempotent(GameTestHelper helper) {
+        var zombie = helper.spawn(EntityType.ZOMBIE, new BlockPos(2, 1, 2));
+        var event = new net.neoforged.neoforge.event.entity.EntityJoinLevelEvent(zombie, helper.getLevel());
+        dev.swarmmobs.event.SwarmMobEvents.onEntityJoin(event);
+        dev.swarmmobs.event.SwarmMobEvents.onEntityJoin(event);
+        long count = zombie.goalSelector.getAvailableGoals().stream()
+                .filter(w -> w.getGoal() instanceof dev.swarmmobs.goal.SwarmApproachGoal).count();
+        if (count != 1) { helper.fail("Duplicate swarm approach goals: " + count); return; }
+        helper.succeed();
+    }
+    @PrefixGameTestTemplate(false)
+    @GameTest(batch = "player_hunter_runtime", templateNamespace = SwarmMobs.MOD_ID,
+            template = TEMPLATE, timeoutTicks = 20)
     public static void socialCommunicationRejectsInvalidRange(GameTestHelper helper) {
         if (!dev.swarmmobs.algorithm.SwarmCommunicationPolicy.withinRange(25, 5)
                 || dev.swarmmobs.algorithm.SwarmCommunicationPolicy.withinRange(-1, 5)
