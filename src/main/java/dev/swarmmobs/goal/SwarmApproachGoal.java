@@ -138,6 +138,13 @@ public final class SwarmApproachGoal extends Goal {
             return false;
         }
 
+        // A native target change can occur between planner ticks. Never let
+        // the previous player's route hold MOVE against the new target.
+        if (mob.getTarget() instanceof Player current
+                && (!validTarget(current) || !state.targetId().equals(current.getUUID()))) {
+            return false;
+        }
+
         if (state.behaviorMode() == SwarmBehaviorMode.SEARCH) {
             double tolerance = SwarmConfig.SEARCH_ARRIVAL_TOLERANCE.get();
             return mob.distanceToSqr(
@@ -1022,36 +1029,7 @@ public final class SwarmApproachGoal extends Goal {
     }
 
     private boolean isProbeBlocked(ServerLevel level, double x, double z) {
-        int minY = (int) Math.floor(mob.getY());
-        int maxY = Math.max(minY, (int) Math.floor(mob.getY() + mob.getBbHeight() - 0.01));
-
-        for (int y = minY; y <= maxY; y++) {
-            BlockPos pos = BlockPos.containing(x, y, z);
-            if (!level.getBlockState(pos).getCollisionShape(level, pos).isEmpty()) {
-                return true;
-            }
-        }
-
-        if (!SwarmConfig.NAV_WALKABILITY_ENABLED.get()) {
-            return false;
-        }
-
-        BlockPos footPos = BlockPos.containing(x, minY, z);
-        if (level.getFluidState(footPos).is(FluidTags.WATER)) {
-            return false;
-        }
-
-        int maxDrop = SwarmConfig.NAV_MAX_PROBE_DROP_BLOCKS.get();
-        for (int depth = 0; depth <= maxDrop; depth++) {
-            BlockPos supportPos = BlockPos.containing(x, minY - 1 - depth, z);
-            boolean supported =
-                    !level.getBlockState(supportPos).getCollisionShape(level, supportPos).isEmpty()
-                            || level.getFluidState(supportPos).is(FluidTags.WATER);
-            if (supported) return false;
-        }
-
-        // No per-probe boolean[] allocation; stop at the first valid support.
-        return true;
+        return isProbeBlockedAtY(level, x, mob.getY(), z);
     }
 
     private boolean isProbeBlockedAtY(

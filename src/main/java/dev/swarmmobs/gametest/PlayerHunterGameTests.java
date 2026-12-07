@@ -34,6 +34,37 @@ public final class PlayerHunterGameTests {
     @PrefixGameTestTemplate(false)
     @GameTest(batch = "player_hunter_runtime", templateNamespace = SwarmMobs.MOD_ID,
             template = TEMPLATE, timeoutTicks = 20)
+    public static void nativeSpeciesRejectStaleSwarmMovement(GameTestHelper helper) {
+        var mobs = java.util.List.of(
+                helper.spawn(EntityType.ZOMBIE, new BlockPos(1, 1, 1)),
+                helper.spawn(EntityType.SKELETON, new BlockPos(3, 1, 1)),
+                helper.spawn(EntityType.SPIDER, new BlockPos(1, 1, 3)),
+                helper.spawn(EntityType.CREEPER, new BlockPos(3, 1, 3)));
+        var player = helper.makeMockPlayer(GameType.SURVIVAL);
+        var pig = helper.spawn(EntityType.PIG, new BlockPos(2, 1, 2));
+        for (var mob : mobs) {
+            var state = mob.getData(dev.swarmmobs.data.SwarmAttachments.AGENT_STATE.get());
+            state.rememberTarget(java.util.UUID.randomUUID(), helper.getLevel().getGameTime(), false);
+            state.updateLocalPlan(0, 0, dev.swarmmobs.agent.SwarmRole.CHASER,
+                    dev.swarmmobs.agent.SwarmBehaviorMode.SEARCH, 4,
+                    mob.getX() + 8, mob.getZ(), 0, 0, 0, 0);
+            var approach = new dev.swarmmobs.goal.SwarmApproachGoal(mob);
+            mob.setTarget(null);
+            if (!approach.canUse()) { helper.fail("Search fixture invalid: " + mob); return; }
+            mob.setTarget(player);
+            if (approach.canUse()) { helper.fail("Stale player route: " + mob); return; }
+            mob.setTarget(pig);
+            if (approach.canUse()) { helper.fail("Native encounter overridden: " + mob); return; }
+            mob.setTarget(null);
+            mob.setNoAi(true);
+            if (approach.canUse()) { helper.fail("NoAI mob accepted movement: " + mob); return; }
+        }
+        helper.succeed();
+    }
+
+    @PrefixGameTestTemplate(false)
+    @GameTest(batch = "player_hunter_runtime", templateNamespace = SwarmMobs.MOD_ID,
+            template = TEMPLATE, timeoutTicks = 20)
     public static void nativeMobGoalRegistrationIsIdempotent(GameTestHelper helper) {
         var zombie = helper.spawn(EntityType.ZOMBIE, new BlockPos(2, 1, 2));
         var event = new net.neoforged.neoforge.event.entity.EntityJoinLevelEvent(zombie, helper.getLevel());
