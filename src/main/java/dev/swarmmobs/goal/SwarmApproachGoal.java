@@ -71,6 +71,7 @@ public final class SwarmApproachGoal extends Goal {
     private final PathfinderMob mob;
     private double progressSampleX;
     private double progressSampleZ;
+    private double progressSampleY;
     private long progressSampleTick = Long.MIN_VALUE;
     private double progressSampleDestinationX;
     private double progressSampleDestinationZ;
@@ -134,6 +135,13 @@ public final class SwarmApproachGoal extends Goal {
                 && hunter.prefersDirectEngagement(target)) return false;
 
         SwarmAgentState state = mob.getData(SwarmAttachments.AGENT_STATE.get());
+        // An active native fuse owns movement even if the swarm observation
+        // has expired or the planner is currently searching.
+        if (mob instanceof Creeper creeper
+                && (creeper.isIgnited() || creeper.getSwellDir() > 0)) {
+            return false;
+        }
+
         if (!state.hasDestination() || state.targetId() == null) {
             return false;
         }
@@ -1258,6 +1266,16 @@ public final class SwarmApproachGoal extends Goal {
             return;
         }
 
+        // Spider climbing is real movement even with unchanged X/Z.
+        // Only credit vertical motion toward the accepted command height.
+        if (mob instanceof Spider && Double.isFinite(lastCommandY)
+                && Math.abs(lastCommandY - progressSampleY)
+                    - Math.abs(lastCommandY - mob.getY())
+                    >= SwarmConfig.NAV_STUCK_MIN_PROGRESS.get()) {
+            resetProgressSample();
+            return;
+        }
+
         double remaining = Math.hypot(
                 state.destinationX() - mob.getX(),
                 state.destinationZ() - mob.getZ()
@@ -1352,6 +1370,7 @@ public final class SwarmApproachGoal extends Goal {
 
     private void resetProgressSample() {
         progressSampleX = mob.getX();
+        progressSampleY = mob.getY();
         progressSampleZ = mob.getZ();
         SwarmAgentState state = mob.getData(SwarmAttachments.AGENT_STATE.get());
         progressSampleHasDestination = state.hasDestination();

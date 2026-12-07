@@ -34,6 +34,25 @@ public final class PlayerHunterGameTests {
     @PrefixGameTestTemplate(false)
     @GameTest(batch = "player_hunter_runtime", templateNamespace = SwarmMobs.MOD_ID,
             template = TEMPLATE, timeoutTicks = 20)
+    public static void ignitedCreeperRejectsSearchMovement(GameTestHelper helper) {
+        var creeper = helper.spawn(EntityType.CREEPER, new BlockPos(2, 1, 2));
+        var state = creeper.getData(dev.swarmmobs.data.SwarmAttachments.AGENT_STATE.get());
+        state.rememberTarget(java.util.UUID.randomUUID(), helper.getLevel().getGameTime(), false);
+        state.updateLocalPlan(0, 0, dev.swarmmobs.agent.SwarmRole.CHASER,
+                dev.swarmmobs.agent.SwarmBehaviorMode.SEARCH, 4,
+                creeper.getX() + 8, creeper.getZ(), 0, 0, 0, 0);
+        var approach = new dev.swarmmobs.goal.SwarmApproachGoal(creeper);
+        if (!approach.canUse()) { helper.fail("Search fixture invalid"); return; }
+        creeper.ignite();
+        if (approach.canUse() || approach.canContinueToUse()) {
+            helper.fail("Ignited creeper still accepts swarm movement"); return;
+        }
+        helper.succeed();
+    }
+
+    @PrefixGameTestTemplate(false)
+    @GameTest(batch = "player_hunter_runtime", templateNamespace = SwarmMobs.MOD_ID,
+            template = TEMPLATE, timeoutTicks = 20)
     public static void nativeSpeciesRejectStaleSwarmMovement(GameTestHelper helper) {
         var mobs = java.util.List.of(
                 helper.spawn(EntityType.ZOMBIE, new BlockPos(1, 1, 1)),
