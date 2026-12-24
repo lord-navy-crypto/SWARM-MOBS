@@ -1,8 +1,6 @@
 package dev.swarmmobs.algorithm;
 
-import java.util.Iterator;
 import java.util.LinkedHashMap;
-import java.util.Map;
 import java.util.UUID;
 
 /**
@@ -30,8 +28,8 @@ public final class SwarmTaskLeaseBoard {
         prune(nowTick);
         Lease existing = leases.get(taskKey);
         if (existing != null && !existing.owner().equals(owner)) return false;
+        if (existing == null && leases.size() >= capacity) return false;
         leases.put(taskKey, new Lease(owner, safeAdd(nowTick, durationTicks)));
-        trim();
         return true;
     }
 
@@ -60,14 +58,6 @@ public final class SwarmTaskLeaseBoard {
 
     private void prune(long nowTick) {
         leases.entrySet().removeIf(entry -> entry.getValue().expiresAtTick() <= nowTick);
-    }
-
-    private void trim() {
-        while (leases.size() > capacity) {
-            Iterator<Map.Entry<Long, Lease>> iterator = leases.entrySet().iterator();
-            iterator.next();
-            iterator.remove();
-        }
     }
 
     private static long safeAdd(long a, long b) {
