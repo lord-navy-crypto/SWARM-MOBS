@@ -169,3 +169,16 @@ These are first runtime integrations, not the finished system. Remaining work in
 ## Definition of done
 
 A phase is complete only when its code is integrated, tests pass on the exact head commit, JAR packaging succeeds, telemetry exposes its behavior/cost, and the relevant in-world acceptance checklist is recorded. A roadmap document or green compile alone is not implementation completion.
+
+## Phase 0.6 — perception and coordination hardening (2026-12-25)
+
+- Custom tactical evaluation now stops when the player is not directly visible; retained observation age is diagnostic only. Vanilla navigation and target goals remain in control. Local form checks use facing rather than hidden target coordinates.
+- Reset squad decisions on target changes before evaluating maneuvers. Personal retreat takes precedence over role preferences; recoverers and wounded hunters cannot be assigned an optional flank. Ranged support can use a usable crossbow as well as a bow.
+- Local role capability evaluation selects at most 12 members (including self), using a bounded priority queue. Views may differ; the engine's spatial query still enumerates local candidates.
+- Level-local bounded destination leases (128 cells, 25 ticks) prevent duplicate optional flank destinations. Release on rejected paths and goal stop; expiry handles unload/removal. Emergency retreat does not depend on lease capacity.
+- Fresh loaded-cell checks distinguish hazards, obstruction, unsupported floors and unknown cells; a separate short-lived failed-path cache suppresses repeated optional path queries. Candidate paths still use vanilla navigation. Successful arrival requires actual proximity to the issued destination; interruptions are not treated as failures.
+- Verified path rejection and arrival update bounded online statistics; sufficient evidence may lengthen optional flank cooldown from 60 to 120 ticks. CRITICAL disables optional flank path searches and learning, but not retreat or mace attacks.
+- Server and handler P95 snapshots are cached once per 20 sampled ticks; per-Hunter reads are constant-time. Optional startup work is staggered by entity ID. Existing core combat and fall-rescue cadence is preserved.
+- Hunter status adds actual held equipment, route query/rejection/arrival/interruption counts, lease conflicts, cache sizes and experience estimates. These are diagnostics, not yet a server-wide per-budget profiler.
+
+New policy regression tests cover retreat precedence, visibility/cooldown gating, leadership fallback, sample caps and deterministic selection with synthetic 10/25/50/100-member inputs, and confidence-gated cooldown adaptation. Synthetic policy tests do not substitute for measured in-world performance or multiplayer acceptance.

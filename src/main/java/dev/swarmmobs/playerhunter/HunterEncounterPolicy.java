@@ -3,20 +3,45 @@ package dev.swarmmobs.playerhunter;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.PriorityQueue;
+import java.util.function.Function;
 import java.util.UUID;
+import dev.swarmmobs.algorithm.SwarmExperienceMemory;
+import dev.swarmmobs.algorithm.SwarmPerformanceGovernorPolicy;
+import dev.swarmmobs.playerhunter.PlayerHunterTacticsPolicy.Maneuver;
 
 /**
  * Deterministic decentralized encounter-role auction.
  *
- * Every hunter evaluates the same bounded local candidate set and receives
- * the same result; UUID is the final tie-break. No single hunter owns the
- * encounter blackboard. The caller still enforces visibility, survival and
- * navigation constraints before executing a role.
+ * Identical bounded local candidate sets produce identical results; UUID is
+ * the final tie-break. Local views can differ. No global consensus is assumed.
+ * The caller enforces visibility, survival and navigation constraints.
  */
 public final class HunterEncounterPolicy {
+    public static final int MAX_MEMBERS = 12;
     public enum Role { LEADER, FLANKER, RANGED, COMPANION, RECOVER }
     public record Member(UUID id, boolean ranged, boolean melee, double health) {}
     public record Assignment(UUID id, Role role) {}
+
+    /** Keep only a bounded, deterministic local sample; always include the caller. */
+    public static <T> List<T> sampleLocalPeers(Iterable<T> candidates, T self, Function<T, UUID> id) {
+        var order = Comparator.comparing(id);
+        int cap = MAX_MEMBERS - 1;
+        var queue = new PriorityQueue<T>(cap, order.reversed());
+        UUID selfId = id.apply(self);
+        for (T other : candidates) {
+            if (other == null || selfId.equals(id.apply(other))) continue;
+            if (queue.size() < cap) queue.add(other);
+            else if (order.compare(other, queue.peek()) < 0) {
+                queue.poll();
+                queue.add(other);
+            }
+        }
+        var result = new ArrayList<T>(queue);
+        result.add(self);
+        result.sort(order);
+        return List.copyOf(result);
+    }
 
     public static List<Assignment> assign(List<Member> members) {
         if (members == null || members.isEmpty()) return List.of();
@@ -29,7 +54,8 @@ public final class HunterEncounterPolicy {
 
         Member leader = sorted.stream().filter(m -> m.health() >= 0.45 && m.melee())
                 .findFirst().orElseGet(() -> sorted.stream().filter(m -> m.health() >= 0.45)
-                        .findFirst().orElse(sorted.get(0)));
+                        .findFirst().orElseGet(() -> sorted.stream()
+                                .filter(m -> m.health() >= 0.30).findFirst().orElse(sorted.get(0))));
         Member ranged = sorted.stream().filter(m -> !m.id().equals(leader.id())
                         && m.health() >= 0.30 && m.ranged())
                 .findFirst().orElse(null);
@@ -49,6 +75,26 @@ public final class HunterEncounterPolicy {
             result.add(new Assignment(member.id(), role));
         }
         return List.copyOf(result);
+    }
+
+    /** A role is an optional preference and can never override survival. */
+    public static Maneuver applyRole(Maneuver personal, Role role, boolean visible,
+                                     double health, int squadSize, double distance,
+                                     boolean inWater, boolean cooldownReady) {
+        if (!visible) return Maneuver.PRESS;
+        if (personal == Maneuver.RETREAT) return personal;
+        if (role == Role.RECOVER || health < 0.40) return Maneuver.PRESS;
+        if (role == Role.FLANKER && squadSize >= 3 && distance >= 3.5 && distance <= 10.0
+                && !inWater && cooldownReady) return Maneuver.FLANK;
+        return personal;
+    }
+
+    /** Verified outcomes may lengthen only optional flank cadence, never retreat. */
+    public static int flankCooldown(SwarmExperienceMemory.Estimate estimate,
+                                    SwarmPerformanceGovernorPolicy.Mode mode) {
+        if (mode == SwarmPerformanceGovernorPolicy.Mode.CRITICAL) return 120;
+        return estimate != null && estimate.confidence() >= 0.60 && estimate.successRate() < 0.35
+                ? 120 : 60;
     }
 
     private HunterEncounterPolicy() {}
