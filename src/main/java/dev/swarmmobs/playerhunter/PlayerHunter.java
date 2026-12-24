@@ -7,6 +7,7 @@ import dev.swarmmobs.algorithm.SwarmLocalEnvironmentMemory;
 import dev.swarmmobs.algorithm.SwarmExperienceMemory;
 import dev.swarmmobs.algorithm.SwarmPerformanceGovernorPolicy;
 import dev.swarmmobs.debug.TickDurationWindow;
+import dev.swarmmobs.debug.ServerTickSampler;
 import dev.swarmmobs.playerhunter.PlayerHunterTacticsPolicy.Decision;
 import dev.swarmmobs.playerhunter.PlayerHunterTacticsPolicy.Form;
 import dev.swarmmobs.playerhunter.PlayerHunterTacticsPolicy.Utility;
@@ -278,9 +279,12 @@ public final class PlayerHunter extends Monster implements RangedAttackMob {
             if (elapsed >= 0) brainDurationWindow.add(elapsed);
             if (++brainSamples % 20 == 0) {
                 brainP95Ms = brainDurationWindow.snapshot().p95Ms();
+                double serverP95 = ServerTickSampler.serverP95Ms(level().getServer());
+                double swarmHandlerP95 = ServerTickSampler.swarmHandlerP95Ms(level().getServer());
                 performanceMode = performanceGovernor.update(
                         new SwarmPerformanceGovernorPolicy.Sample(
-                                0.0, brainP95Ms, Math.max(1, squadSize), 0.0)).mode();
+                                serverP95, swarmHandlerP95 > 0.0 ? swarmHandlerP95 : brainP95Ms,
+                                Math.max(1, squadSize), 0.0)).mode();
             }
         }
         int optionalInterval = switch (performanceMode) {
@@ -608,7 +612,7 @@ public final class PlayerHunter extends Monster implements RangedAttackMob {
                 + " directObservationAge=" + observationAge
                 + " environment=" + lastEnvironmentState
                 + " brainP95Ms=" + String.format(java.util.Locale.ROOT, "%.3f", brainP95Ms)
-                + " performanceMode=" + performanceMode
+                + " hunterLocalPerformanceMode=" + performanceMode
                 + " confirmedMaceHits=" + confirmedMaceHits
                 + " failedMaceAttempts=" + failedMaceAttempts
                 + " learning=" + learning;
