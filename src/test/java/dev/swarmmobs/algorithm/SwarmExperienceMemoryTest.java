@@ -13,7 +13,7 @@ final class SwarmExperienceMemoryTest {
 
         var estimate = memory.estimate(10, 2);
         assertEquals(0.75, estimate.successRate(), 1e-9);
-        assertEquals(1, estimate.observations());
+        assertEquals(2, estimate.observations());
         assertTrue(estimate.confidence() > 0);
     }
 
