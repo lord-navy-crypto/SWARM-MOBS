@@ -1388,6 +1388,20 @@ public final class PlayerHunter extends Monster implements RangedAttackMob {
         }
     }
 
+    private boolean isRememberedHazardousCell(BlockPos feet, long now) {
+        BlockState floor = level().getBlockState(feet.below());
+        boolean hazardous = floor.is(Blocks.LAVA) || floor.is(Blocks.FIRE)
+                || floor.is(Blocks.CACTUS) || floor.is(Blocks.MAGMA_BLOCK)
+                || floor.is(Blocks.CAMPFIRE) || floor.is(Blocks.SOUL_CAMPFIRE);
+        environmentMemory.observe(feet.asLong(), hazardous
+                ? SwarmLocalEnvironmentMemory.Traversability.HAZARDOUS
+                : SwarmLocalEnvironmentMemory.Traversability.CLEAR, 1.0, now);
+        var observation = environmentMemory.get(feet.asLong(), now);
+        return observation != null
+                && observation.state() == SwarmLocalEnvironmentMemory.Traversability.HAZARDOUS
+                && observation.confidence() >= 0.50;
+    }
+
     /** Short, path-checked repositioning. Falls back to ordinary chase when blocked. */
     private final class HunterManeuverGoal extends Goal {
         private Path path;
@@ -1416,7 +1430,8 @@ public final class PlayerHunter extends Monster implements RangedAttackMob {
                         || !level().getBlockState(feet.below()).blocksMotion()
                         || !level().getBlockState(feet).isAir()
                         || !level().getBlockState(feet.above()).isAir()
-                        || !level().getFluidState(feet).isEmpty()) continue;
+                        || !level().getFluidState(feet).isEmpty()
+                        || isRememberedHazardousCell(feet, now)) continue;
                 Path candidate = getNavigation().createPath(feet, 0);
                 if (candidate != null && candidate.canReach()) {
                     path = candidate;
