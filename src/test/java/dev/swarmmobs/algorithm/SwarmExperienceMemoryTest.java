@@ -21,7 +21,7 @@ final class SwarmExperienceMemoryTest {
     void confidenceDecaysAndEntryExpires() {
         var memory = new SwarmExperienceMemory(8, 100, 0.2);
         memory.recordVerifiedOutcome(10, true, 1);
-        assertEquals(0.0, memory.estimate(10, 101).confidence(), 1e-9);
+        assertEquals(0.0125, memory.estimate(10, 91).confidence(), 1e-9);
         assertNull(memory.estimate(10, 101));
     }
 
