@@ -95,6 +95,20 @@ public final class ServerTickSampler {
         if (elapsed >= 0) s.window.add(elapsed);
     }
 
+    /** Server-wide P95 in milliseconds, or zero when sampling is inactive. */
+    public static double serverP95Ms(MinecraftServer server) {
+        Session session = SESSIONS.get(server);
+        return session == null || !session.active
+                ? 0.0 : session.window.snapshot().p95Ms();
+    }
+
+    /** Swarm entity-handler P95 in milliseconds, or zero when unsampled. */
+    public static double swarmHandlerP95Ms(MinecraftServer server) {
+        Session session = SESSIONS.get(server);
+        return session == null || !session.active
+                ? 0.0 : session.swarmHandlerWindow.snapshot().p95Ms();
+    }
+
     public static String report(MinecraftServer server) {
         Session s = SESSIONS.get(server);
         if (s == null) {
