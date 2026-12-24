@@ -153,6 +153,19 @@ For each feature: pure policy unit tests, state/lifecycle tests, targeted Minecr
 - No claims of performance gains without matched profiling.
 - No automatic enablement of expensive experimental features in existing survival worlds.
 
+
+## Phase 0.5 — first runtime integration pass (2026-12-24)
+
+The following runtime foundations have now been added on the feature branch:
+
+- Player Hunter combat-brain execution is sampled in a bounded 40-entry duration window. Every 20 brain updates, a per-Hunter governor evaluates its own measured P95 and changes only optional work cadence (adaptive form checks, pickup/equipment maintenance and encounter coordination). The combat brain remains on its existing six-tick cadence. This is a local per-Hunter pressure signal, not a claim about total server performance.
+- Player Hunter records a bounded, expiring local observation of the next traversability cell, including hazardous and blocked states. The observation is exposed in tactical inspection; it does not scan or load chunks.
+- Verified descending-mace hit outcomes feed bounded experience statistics. Once confidence is sufficiently high, a consistently poor mace outcome can suppress that weapon choice in later decisions. No speculative projectile launch is counted as a confirmed hit.
+- Encounter role allocation now deterministically assigns a leader, one ranged-support member, one flanker and recovery members from the same candidate set. A flanker receives a bounded flank maneuver only when visibility, squad size, range and cooldown constraints permit.
+- `/swarmmobs hunterstatus` reports the nearest Hunter's role, squad, selected weapon/utility, maneuver, decision reason, age of last direct observation, local environment memory, local brain P95, governor mode and mace learning statistics.
+
+These are first runtime integrations, not the finished system. Remaining work includes server-wide governor integration, richer player movement/terrain experience, per-task distributed leases in the live encounter, broader behavior telemetry, in-game dashboard presentation and stress profiling. The next acceptance pass must confirm the new code compiles, all policy tests pass, runtime GameTests pass and the JAR packages successfully.
+
 ## Definition of done
 
 A phase is complete only when its code is integrated, tests pass on the exact head commit, JAR packaging succeeds, telemetry exposes its behavior/cost, and the relevant in-world acceptance checklist is recorded. A roadmap document or green compile alone is not implementation completion.
