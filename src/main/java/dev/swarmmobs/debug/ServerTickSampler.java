@@ -14,6 +14,7 @@ import java.util.concurrent.atomic.AtomicInteger;
  */
 public final class ServerTickSampler {
     private static final int CAPACITY = 1200;
+    private static final int P95_REFRESH_TICKS = 20;
     private static final long NOT_SAMPLED = Long.MIN_VALUE;
     private static final Map<MinecraftServer, Session> SESSIONS = new WeakHashMap<>();
     private static final AtomicInteger ACTIVE_SESSIONS = new AtomicInteger();
@@ -25,6 +26,9 @@ public final class ServerTickSampler {
         boolean pending;
         long startNanos;
         long swarmHandlerCalls;
+        int ticksSinceRefresh;
+        double cachedServerP95;
+        double cachedHandlerP95;
     }
 
     public static void start(MinecraftServer server) {
@@ -92,7 +96,29 @@ public final class ServerTickSampler {
         if (s == null || !s.active || !s.pending) return;
         long elapsed = System.nanoTime() - s.startNanos;
         s.pending = false;
-        if (elapsed >= 0) s.window.add(elapsed);
+        if (elapsed >= 0) {
+            s.window.add(elapsed);
+            // Once a second per server, not once per Hunter. Reports remain on-demand.
+            if (++s.ticksSinceRefresh >= P95_REFRESH_TICKS) {
+                s.cachedServerP95 = s.window.snapshot().p95Ms();
+                s.cachedHandlerP95 = s.swarmHandlerWindow.snapshot().p95Ms();
+                s.ticksSinceRefresh = 0;
+            }
+        }
+    }
+
+    /** Server-wide P95 in milliseconds, or zero when sampling is inactive. */
+    public static double serverP95Ms(MinecraftServer server) {
+        Session session = SESSIONS.get(server);
+        return session == null || !session.active
+                ? 0.0 : session.cachedServerP95;
+    }
+
+    /** Swarm entity-handler P95 in milliseconds, or zero when unsampled. */
+    public static double swarmHandlerP95Ms(MinecraftServer server) {
+        Session session = SESSIONS.get(server);
+        return session == null || !session.active
+                ? 0.0 : session.cachedHandlerP95;
     }
 
     public static String report(MinecraftServer server) {

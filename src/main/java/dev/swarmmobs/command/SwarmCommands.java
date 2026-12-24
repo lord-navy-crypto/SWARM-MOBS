@@ -26,6 +26,7 @@ import dev.swarmmobs.debug.ServerTickSampler;
 import dev.swarmmobs.herd.HerdSocialMemory;
 import dev.swarmmobs.herd.HerdAlertMemory;
 import dev.swarmmobs.network.SwarmControlNetwork;
+import dev.swarmmobs.playerhunter.PlayerHunter;
 import dev.swarmmobs.experiment.SwarmExperimentManager;
 import dev.swarmmobs.experiment.SwarmExperimentMetrics;
 import dev.swarmmobs.experiment.SwarmExperimentPreset;
@@ -60,6 +61,8 @@ public final class SwarmCommands {
                         .executes(context -> inspectNearest(context.getSource())))
                 .then(Commands.literal("group")
                         .executes(context -> inspectGroup(context.getSource())))
+                .then(Commands.literal("hunterstatus")
+                        .executes(context -> inspectNearestHunter(context.getSource())))
                 .then(Commands.literal("panel")
                         .requires(source -> source.hasPermission(2))
                         .executes(context -> openControlPanel(context.getSource())));
@@ -706,6 +709,27 @@ public final class SwarmCommands {
                 ),
                 false
         );
+        return 1;
+    }
+
+    private static int inspectNearestHunter(CommandSourceStack source) {
+        ServerPlayer player;
+        try {
+            player = source.getPlayerOrException();
+        } catch (Exception exception) {
+            source.sendFailure(Component.literal("Run this command as a player."));
+            return 0;
+        }
+        PlayerHunter hunter = source.getLevel().getEntitiesOfClass(PlayerHunter.class,
+                player.getBoundingBox().inflate(64.0),
+                candidate -> candidate.isAlive() && !candidate.isNoAi())
+                .stream().min(Comparator.comparingDouble(player::distanceToSqr)).orElse(null);
+        if (hunter == null) {
+            source.sendFailure(Component.literal("No living Player Hunter found within 64 blocks."));
+            return 0;
+        }
+        String report = hunter.hunterTelemetry(source.getLevel().getGameTime());
+        source.sendSuccess(() -> Component.literal(report), false);
         return 1;
     }
 

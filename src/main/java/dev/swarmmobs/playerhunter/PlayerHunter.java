@@ -3,6 +3,12 @@ package dev.swarmmobs.playerhunter;
 import dev.swarmmobs.agent.SwarmAgentProfiles;
 import dev.swarmmobs.algorithm.TargetObservation;
 import dev.swarmmobs.algorithm.TargetPredictionPolicy;
+import dev.swarmmobs.algorithm.SwarmLocalEnvironmentMemory;
+import dev.swarmmobs.algorithm.SwarmExperienceMemory;
+import dev.swarmmobs.algorithm.SwarmTaskLeaseBoard;
+import dev.swarmmobs.algorithm.SwarmPerformanceGovernorPolicy;
+import dev.swarmmobs.debug.TickDurationWindow;
+import dev.swarmmobs.debug.ServerTickSampler;
 import dev.swarmmobs.playerhunter.PlayerHunterTacticsPolicy.Decision;
 import dev.swarmmobs.playerhunter.PlayerHunterTacticsPolicy.Form;
 import dev.swarmmobs.playerhunter.PlayerHunterTacticsPolicy.Utility;
@@ -88,10 +94,34 @@ public final class PlayerHunter extends Monster implements RangedAttackMob {
     private static final int PICKUP_INTERVAL_TICKS = 20;
     private static final int COMMAND_INTERVAL_TICKS = 30;
     private static final double COMMAND_RADIUS = 20.0;
+    private static final long EXPERIENCE_MACE_KEY = 0x50484D414345L;
+    private static final long EXPERIENCE_FLANK_KEY = 0x5048464C414EL;
+    private static final long EXPERIENCE_RETREAT_KEY = 0x504852455452L;
+    // Level-local destination leases contain only cell keys and UUIDs, never entity references.
+    private static final java.util.Map<Level, SwarmTaskLeaseBoard> MANEUVER_LEASES =
+            java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
     private static final EntityDataAccessor<Integer> DATA_HUNTER_FORM =
             SynchedEntityData.defineId(PlayerHunter.class, EntityDataSerializers.INT);
 
     private final SimpleContainer arsenal = new SimpleContainer(ARSENAL_SIZE);
+    private final SwarmLocalEnvironmentMemory environmentMemory = new SwarmLocalEnvironmentMemory(48, 120);
+    private final SwarmLocalEnvironmentMemory failedRouteMemory = new SwarmLocalEnvironmentMemory(24, 60);
+    private final SwarmExperienceMemory experienceMemory = new SwarmExperienceMemory(24, 2400, 0.20);
+    private final TickDurationWindow brainDurationWindow = new TickDurationWindow(40);
+    private final SwarmPerformanceGovernorPolicy performanceGovernor = new SwarmPerformanceGovernorPolicy();
+    private SwarmPerformanceGovernorPolicy.Mode performanceMode = SwarmPerformanceGovernorPolicy.Mode.NORMAL;
+    private double brainP95Ms;
+    private int brainSamples;
+    private long nextAdaptiveFormTick;
+    private boolean optionalCadenceInitialized;
+    private long lastDirectObservationTick = Long.MIN_VALUE;
+    private String lastDecisionReason = "no-target";
+    private String lastEnvironmentState = "unknown";
+    private Weapon lastSelectedWeapon = Weapon.SWORD;
+    private Utility lastSelectedUtility = Utility.NONE;
+    private long routeQueries, routeRejected, routeArrivals, routeInterrupted, leaseConflicts;
+    private long confirmedMaceHits;
+    private long failedMaceAttempts;
     private Form hunterForm = Form.STANDARD;
     private boolean groupLeader = true;
     private long nextBrainTick;
@@ -252,16 +282,42 @@ public final class PlayerHunter extends Monster implements RangedAttackMob {
 
         if (now >= nextBrainTick) {
             nextBrainTick = now + BRAIN_INTERVAL_TICKS;
-            updateAdaptiveForm();
+            long started = System.nanoTime();
             updateCombatBrain();
+            long elapsed = System.nanoTime() - started;
+            if (elapsed >= 0) brainDurationWindow.add(elapsed);
+            if (++brainSamples % 20 == 0) {
+                brainP95Ms = brainDurationWindow.snapshot().p95Ms();
+                double serverP95 = ServerTickSampler.serverP95Ms(level().getServer());
+                double swarmHandlerP95 = ServerTickSampler.swarmHandlerP95Ms(level().getServer());
+                performanceMode = performanceGovernor.update(
+                        new SwarmPerformanceGovernorPolicy.Sample(
+                                serverP95, swarmHandlerP95 > 0.0 ? swarmHandlerP95 : brainP95Ms,
+                                Math.max(1, squadSize), 0.0)).mode();
+            }
+        }
+        if (!optionalCadenceInitialized) {
+            optionalCadenceInitialized = true;
+            nextPickupTick = now + Math.floorMod(getId(), PICKUP_INTERVAL_TICKS);
+            nextCommandTick = now + Math.floorMod(getId(), COMMAND_INTERVAL_TICKS);
+            nextAdaptiveFormTick = now + Math.floorMod(getId(), BRAIN_INTERVAL_TICKS);
+        }
+        int optionalInterval = switch (performanceMode) {
+            case NORMAL -> 1;
+            case CONSTRAINED -> 2;
+            case CRITICAL -> 4;
+        };
+        if (now >= nextAdaptiveFormTick) {
+            nextAdaptiveFormTick = now + (long) BRAIN_INTERVAL_TICKS * optionalInterval;
+            updateAdaptiveForm();
         }
         if (now >= nextPickupTick) {
-            nextPickupTick = now + PICKUP_INTERVAL_TICKS;
+            nextPickupTick = now + (long) PICKUP_INTERVAL_TICKS * optionalInterval;
             pickUpUsefulItems();
             equipStoredArmor();
         }
         if (now >= nextCommandTick) {
-            nextCommandTick = now + COMMAND_INTERVAL_TICKS;
+            nextCommandTick = now + (long) COMMAND_INTERVAL_TICKS * optionalInterval;
             updateLeadership();
         }
     }
@@ -303,7 +359,7 @@ public final class PlayerHunter extends Monster implements RangedAttackMob {
 
     private void updateAdaptiveForm() {
         Player target = getTarget() instanceof Player player ? player : null;
-        Vec3 direction = target == null
+        Vec3 direction = target == null || !hasLineOfSight(target)
                 ? getLookAngle()
                 : target.position().subtract(position());
         if (direction.horizontalDistanceSqr() < 1.0E-6) direction = getLookAngle();
@@ -314,7 +370,8 @@ public final class PlayerHunter extends Monster implements RangedAttackMob {
                 getY(),
                 getZ() + direction.z * 0.85
         );
-        boolean lowTunnel = level().getBlockState(ahead).isAir()
+        boolean lowTunnel = level().hasChunkAt(ahead)
+                && level().getBlockState(ahead).isAir()
                 && level().getBlockState(ahead.above()).blocksMotion();
 
         boolean narrow = false;
@@ -322,7 +379,8 @@ public final class PlayerHunter extends Monster implements RangedAttackMob {
             Vec3 side = new Vec3(-direction.z, 0.0, direction.x);
             BlockPos left = BlockPos.containing(ahead.getX() + side.x, ahead.getY(), ahead.getZ() + side.z);
             BlockPos right = BlockPos.containing(ahead.getX() - side.x, ahead.getY(), ahead.getZ() - side.z);
-            narrow = level().getBlockState(left).blocksMotion()
+            narrow = level().hasChunkAt(left) && level().hasChunkAt(right)
+                    && level().getBlockState(left).blocksMotion()
                     && level().getBlockState(right).blocksMotion();
         }
 
@@ -369,10 +427,31 @@ public final class PlayerHunter extends Monster implements RangedAttackMob {
             }
             maneuver = Maneuver.PRESS;
             engagement.clear();
+            resetEncounter(null);
+            lastDirectObservationTick = Long.MIN_VALUE;
+            lastDecisionReason = "no-valid-target";
+            lastSelectedUtility = Utility.NONE;
+            lastEnvironmentState = "unknown";
             return;
         }
 
+        if (!target.getUUID().equals(encounterTarget)) {
+            resetEncounter(target.getUUID());
+            lastDirectObservationTick = Long.MIN_VALUE;
+        }
         boolean visible = hasLineOfSight(target);
+        if (!visible) {
+            // Preserve vanilla target/navigation goals, but never make custom tactical
+            // choices using a hidden player's live position, equipment or motion.
+            engagement.clear();
+            resetEncounter(target.getUUID());
+            maneuver = Maneuver.PRESS;
+            lastSelectedUtility = Utility.NONE;
+            lastDecisionReason = "target-not-visible; custom tactics suspended";
+            lastEnvironmentState = "unknown-no-direct-observation";
+            if (isUsingItem() && getUsedItemHand() == InteractionHand.OFF_HAND) stopUsingItem();
+            return;
+        }
         double distance = distanceTo(target);
         ItemStack targetWeapon = target.getMainHandItem();
         boolean targetHasShield = target.getOffhandItem().is(Items.SHIELD)
@@ -408,6 +487,8 @@ public final class PlayerHunter extends Monster implements RangedAttackMob {
         );
 
         threat = engagement.observe(target.getUUID(), now, visible, threat);
+        if (visible) lastDirectObservationTick = now;
+        observeLocalEnvironment(target, now);
         Plan plan = PlayerHunterTacticsPolicy.chooseAdvanced(new PlayerHunterTacticsPolicy.Context(
                 distance,
                 getHealth() / Math.max(1.0F, getMaxHealth()),
@@ -441,26 +522,40 @@ public final class PlayerHunter extends Monster implements RangedAttackMob {
         Decision decision = plan.decision();
         maneuver = engagement.stabilizeManeuver(plan.maneuver(), visible,
                 getHealth() / Math.max(1.0F, getMaxHealth()), distance, now);
-        if (!target.getUUID().equals(encounterTarget)) {
-            squadSize = 1;
-            squadSlot = 0;
-            groupLeader = true;
-            encounterRole = HunterEncounterPolicy.Role.LEADER;
-        }
+        maneuver = HunterEncounterPolicy.applyRole(maneuver, encounterRole, visible,
+                health, squadSize, distance, isInWaterOrBubble(), now >= nextFlankTick);
         Weapon selected = decision.weapon();
         // Encounter role is a preference, not a replacement for personal survival.
         if (visible && encounterRole == HunterEncounterPolicy.Role.LEADER
-                && squadSize > 1 && distance < 12.0 && (hasWeaponType(SwordItem.class) || hasWeaponType(AxeItem.class))) {
+                && maneuver != Maneuver.RETREAT && squadSize > 1 && distance < 12.0 && (hasWeaponType(SwordItem.class) || hasWeaponType(AxeItem.class))) {
             selected = targetHasShield && hasWeaponType(AxeItem.class) ? Weapon.AXE
                     : hasWeaponType(SwordItem.class) ? Weapon.SWORD : Weapon.AXE;
         } else if (visible && encounterRole == HunterEncounterPolicy.Role.RANGED
-                && distance >= 5.0 && distance <= 16.0 && findArrowSlot() >= 0
-                && hasWeaponType(BowItem.class)) {
-            selected = Weapon.BOW;
+                && distance >= 5.0 && distance <= 16.0 && maneuver != Maneuver.RETREAT) {
+            if (findArrowSlot() >= 0 && hasWeaponType(BowItem.class)) selected = Weapon.BOW;
+            else if (hasUsableCrossbow()) selected = Weapon.CROSSBOW;
         }
         if (visible && hasWeaponType(MaceItem.class) && !targetHasShield
                 && MaceItem.canSmashAttack(this) && target.getY() < getY()
                 && distance <= 4.5) selected = Weapon.MACE;
+        SwarmExperienceMemory.Estimate maceExperience =
+                experienceMemory.estimate(EXPERIENCE_MACE_KEY, now);
+        if (selected == Weapon.MACE && maceExperience != null
+                && maceExperience.confidence() >= 0.60
+                && maceExperience.successRate() < 0.35
+                && performanceMode != SwarmPerformanceGovernorPolicy.Mode.CRITICAL) {
+            if (hasWeaponType(SwordItem.class)) selected = Weapon.SWORD;
+            else if (hasWeaponType(AxeItem.class)) selected = Weapon.AXE;
+        }
+        lastSelectedWeapon = selected;
+        lastSelectedUtility = decision.utility();
+        lastDecisionReason = maneuver == Maneuver.RETREAT ? "personal-survival-retreat"
+                : targetHasShield ? "shield-counter-and-formation-role"
+                : threat.retreating() ? "intercept-retreating-player"
+                : threat.strafing() ? "lead-strafing-player"
+                : encounterRole == HunterEncounterPolicy.Role.FLANKER ? "distributed-flank-assignment"
+                : encounterRole == HunterEncounterPolicy.Role.RANGED ? "distributed-ranged-support"
+                : "visible-target-tactical-policy";
         // Keep the current weapon through its attack cycle; escape an empty
         // ranged weapon immediately, but never interrupt a live draw.
         ItemStack held = getMainHandItem();
@@ -501,11 +596,92 @@ public final class PlayerHunter extends Monster implements RangedAttackMob {
         }
     }
 
+    private void observeLocalEnvironment(Player target, long now) {
+        Vec3 direction = target.position().subtract(position()).normalize();
+        BlockPos ahead = BlockPos.containing(
+                getX() + direction.x * 1.25,
+                getY(),
+                getZ() + direction.z * 1.25);
+        var state = classifyLocalCell(ahead);
+        if (state != SwarmLocalEnvironmentMemory.Traversability.UNKNOWN) {
+            environmentMemory.observe(ahead.asLong(), state, 1.0, now);
+        } else {
+            environmentMemory.invalidate(ahead.asLong());
+        }
+        lastEnvironmentState = state.name();
+    }
+
+    private SwarmLocalEnvironmentMemory.Traversability classifyLocalCell(BlockPos feet) {
+        var unknown = SwarmLocalEnvironmentMemory.Traversability.UNKNOWN;
+        if (!level().hasChunkAt(feet) || !level().hasChunkAt(feet.below())
+                || !level().hasChunkAt(feet.above()) || level().isOutsideBuildHeight(feet)
+                || level().isOutsideBuildHeight(feet.below()) || level().isOutsideBuildHeight(feet.above())) {
+            return unknown;
+        }
+        BlockState floor = level().getBlockState(feet.below());
+        BlockState body = level().getBlockState(feet);
+        BlockState head = level().getBlockState(feet.above());
+        if (hazardous(floor) || hazardous(body) || hazardous(head))
+            return SwarmLocalEnvironmentMemory.Traversability.HAZARDOUS;
+        if (!body.getFluidState().isEmpty() || !head.getFluidState().isEmpty())
+            return unknown;
+        if (!body.isAir() || !head.isAir())
+            return SwarmLocalEnvironmentMemory.Traversability.BLOCKED;
+        if (!floor.blocksMotion())
+            return SwarmLocalEnvironmentMemory.Traversability.UNSUPPORTED;
+        return SwarmLocalEnvironmentMemory.Traversability.CLEAR;
+    }
+
+    private static boolean hazardous(BlockState state) {
+        return state.is(Blocks.LAVA) || state.is(Blocks.FIRE) || state.is(Blocks.SOUL_FIRE)
+                || state.is(Blocks.CACTUS) || state.is(Blocks.MAGMA_BLOCK)
+                || state.is(Blocks.CAMPFIRE) || state.is(Blocks.SOUL_CAMPFIRE)
+                || state.is(Blocks.SWEET_BERRY_BUSH) || state.is(Blocks.POWDER_SNOW);
+    }
+
+    public String hunterTelemetry(long now) {
+        long observationAge = lastDirectObservationTick == Long.MIN_VALUE
+                ? -1 : Math.max(0, now - lastDirectObservationTick);
+        SwarmExperienceMemory.Estimate mace = experienceMemory.estimate(EXPERIENCE_MACE_KEY, now);
+        String learning = mace == null ? "untrained" : String.format(java.util.Locale.ROOT,
+                "maceSuccess=%.2f,maceConfidence=%.2f,maceSamples=%d",
+                mace.successRate(), mace.confidence(), mace.observations());
+        return "Hunter#" + getId()
+                + " role=" + encounterRole
+                + " squad=" + squadSize
+                + " slot=" + squadSlot
+                + " weapon=" + lastSelectedWeapon
+                + " heldWeapon=" + getMainHandItem().getItem()
+                + " utility=" + lastSelectedUtility
+                + " maneuver=" + maneuver
+                + " reason=" + lastDecisionReason
+                + " directObservationAge=" + observationAge
+                + " environment=" + lastEnvironmentState
+                + " brainP95Ms=" + String.format(java.util.Locale.ROOT, "%.3f", brainP95Ms)
+                + " hunterLocalPerformanceMode=" + performanceMode
+                + " confirmedMaceHits=" + confirmedMaceHits
+                + " failedMaceAttempts=" + failedMaceAttempts
+                + " routeQueries=" + routeQueries + " rejected=" + routeRejected
+                + " arrivals=" + routeArrivals + " interrupted=" + routeInterrupted
+                + " leaseConflicts=" + leaseConflicts
+                + " localCells=" + environmentMemory.size(now)
+                + " failedRouteCells=" + failedRouteMemory.size(now)
+                + " flankLearning=" + describeExperience(EXPERIENCE_FLANK_KEY, now)
+                + " retreatLearning=" + describeExperience(EXPERIENCE_RETREAT_KEY, now)
+                + " learning=" + learning;
+    }
+
+    private String describeExperience(long key, long now) {
+        var estimate = experienceMemory.estimate(key, now);
+        return estimate == null ? "untrained" : String.format(java.util.Locale.ROOT,
+                "%.2f@%.2f/%d", estimate.successRate(), estimate.confidence(), estimate.observations());
+    }
+
     private boolean isLowClearanceToward(Player target) {
         Vec3 direction = target.position().subtract(position()).normalize();
         BlockPos ahead = BlockPos.containing(
                 getX() + direction.x * 0.9, getY(), getZ() + direction.z * 0.9);
-        return level().getBlockState(ahead).isAir()
+        return level().hasChunkAt(ahead) && level().getBlockState(ahead).isAir()
                 && level().getBlockState(ahead.above()).blocksMotion();
     }
 
@@ -516,7 +692,8 @@ public final class PlayerHunter extends Monster implements RangedAttackMob {
                 getX() + direction.x * 0.9, getY(), getZ() + direction.z * 0.9);
         BlockPos left = BlockPos.containing(ahead.getX() + side.x, ahead.getY(), ahead.getZ() + side.z);
         BlockPos right = BlockPos.containing(ahead.getX() - side.x, ahead.getY(), ahead.getZ() - side.z);
-        return level().getBlockState(left).blocksMotion()
+        return level().hasChunkAt(left) && level().hasChunkAt(right)
+                && level().getBlockState(left).blocksMotion()
                 && level().getBlockState(right).blocksMotion();
     }
 
@@ -839,48 +1016,56 @@ public final class PlayerHunter extends Monster implements RangedAttackMob {
                 || squadSize < 2 || groupLeader);
     }
 
-    private void updateLeadership() {
-        if (getTarget() instanceof Player opponent && opponent.isAlive()
-                && !opponent.isCreative() && !opponent.isSpectator()) {
-            encounterTarget = opponent.getUUID();
-            var squad = level().getEntitiesOfClass(PlayerHunter.class,
-                    getBoundingBox().inflate(COMMAND_RADIUS), other -> other.isAlive() && !other.isNoAi()
-                            && other.getTarget() == opponent);
-            if (!squad.contains(this)) squad.add(this);
-            squad.sort(java.util.Comparator.comparing(PlayerHunter::getUUID));
-            squadSize = squad.size();
-            squadSlot = Math.max(0, squad.indexOf(this));
-            var assignments = HunterEncounterPolicy.assign(squad.stream()
-                    .map(h -> new HunterEncounterPolicy.Member(h.getUUID(),
-                            h.hasUsableCrossbow() || (h.hasWeaponType(BowItem.class) && h.findArrowSlot() >= 0),
-                            h.hasWeaponType(SwordItem.class) || h.hasWeaponType(AxeItem.class),
-                            h.getHealth() / Math.max(1.0F, h.getMaxHealth())))
-                    .toList());
-            encounterRole = assignments.stream().filter(a -> a.id().equals(getUUID()))
-                    .findFirst().orElseThrow().role();
-            groupLeader = encounterRole == HunterEncounterPolicy.Role.LEADER;
-        } else {
-            squadSize = 1;
-            squadSlot = 0;
-            encounterTarget = null;
-            encounterRole = HunterEncounterPolicy.Role.LEADER;
-        }
-        if (encounterTarget == null && !groupLeader && squadSize <= 1) {
-            PlayerHunter leader = level().getEntitiesOfClass(PlayerHunter.class,
-                    getBoundingBox().inflate(COMMAND_RADIUS),
-                    other -> other != this && other.groupLeader && other.isAlive())
-                    .stream().min((a, b) -> Double.compare(distanceToSqr(a), distanceToSqr(b)))
-                    .orElse(null);
-            if (leader == null) groupLeader = true;
-        }
+    private void resetEncounter(java.util.UUID target) {
+        encounterTarget = target;
+        squadSize = 1;
+        squadSlot = 0;
+        if (target != null) groupLeader = true;
+        encounterRole = groupLeader ? HunterEncounterPolicy.Role.LEADER : HunterEncounterPolicy.Role.COMPANION;
+    }
 
-        if (!groupLeader || !(getTarget() instanceof Player target)
-                || !target.isAlive() || target.isSpectator() || target.isCreative()
-                || !hasLineOfSight(target)) {
+    private void updateLeadership() {
+        if (!(getTarget() instanceof Player opponent) || !opponent.isAlive()
+                || opponent.isCreative() || opponent.isSpectator()) {
+            resetEncounter(null);
+            if (!groupLeader) {
+                boolean nearbyLeader = !level().getEntitiesOfClass(PlayerHunter.class,
+                        getBoundingBox().inflate(COMMAND_RADIUS),
+                        other -> other != this && other.groupLeader && other.isAlive()).isEmpty();
+                if (!nearbyLeader) {
+                    groupLeader = true;
+                    encounterRole = HunterEncounterPolicy.Role.LEADER;
+                }
+            }
             return;
         }
-
-        HunterCommandSystem.publishEncounter(this, target, COMMAND_RADIUS,
+        if (!hasLineOfSight(opponent)) {
+            if (!opponent.getUUID().equals(encounterTarget)) lastDirectObservationTick = Long.MIN_VALUE;
+            resetEncounter(opponent.getUUID());
+            return;
+        }
+        if (!opponent.getUUID().equals(encounterTarget)) {
+            resetEncounter(opponent.getUUID());
+            lastDirectObservationTick = Long.MIN_VALUE;
+        }
+        // Use a bounded capability sample from the local encounter. The engine's
+        // spatial lookup may return more entities; inventory inspections are capped.
+        var candidates = level().getEntitiesOfClass(PlayerHunter.class,
+                getBoundingBox().inflate(COMMAND_RADIUS), other -> other.isAlive() && !other.isNoAi()
+                        && other.getTarget() == opponent);
+        var squad = HunterEncounterPolicy.sampleLocalPeers(candidates, this, PlayerHunter::getUUID);
+        squadSize = squad.size();
+        squadSlot = Math.max(0, squad.indexOf(this));
+        var assignments = HunterEncounterPolicy.assign(squad.stream()
+                .map(h -> new HunterEncounterPolicy.Member(h.getUUID(),
+                        h.hasUsableCrossbow() || (h.hasWeaponType(BowItem.class) && h.findArrowSlot() >= 0),
+                        h.hasWeaponType(SwordItem.class) || h.hasWeaponType(AxeItem.class),
+                        h.getHealth() / Math.max(1.0F, h.getMaxHealth())))
+                .toList());
+        encounterRole = assignments.stream().filter(a -> a.id().equals(getUUID()))
+                .findFirst().orElseThrow().role();
+        groupLeader = encounterRole == HunterEncounterPolicy.Role.LEADER;
+        if (groupLeader) HunterCommandSystem.publishEncounter(this, opponent, COMMAND_RADIUS,
                 level().getGameTime() / COMMAND_INTERVAL_TICKS);
     }
 
@@ -1220,11 +1405,16 @@ public final class PlayerHunter extends Monster implements RangedAttackMob {
         nextMaceStrikeTick = now + 24;
         swing(InteractionHand.MAIN_HAND);
         boolean hit = target.hurt(source, baseDamage + smashBonus);
+        if (performanceMode != SwarmPerformanceGovernorPolicy.Mode.CRITICAL)
+            experienceMemory.recordVerifiedOutcome(EXPERIENCE_MACE_KEY, hit, now);
         if (hit) {
+            confirmedMaceHits++;
             mace.hurtAndBreak(1, this, EquipmentSlot.MAINHAND);
             Vec3 away = target.position().subtract(position()).normalize();
             target.push(away.x * 0.35, 0.18, away.z * 0.35);
             resetFallDistance();
+        } else {
+            failedMaceAttempts++;
         }
         return hit;
     }
@@ -1271,16 +1461,25 @@ public final class PlayerHunter extends Monster implements RangedAttackMob {
         }
     }
 
-    /** Short, path-checked repositioning. Falls back to ordinary chase when blocked. */
+    private SwarmTaskLeaseBoard maneuverLeases() {
+        return MANEUVER_LEASES.computeIfAbsent(level(), ignored -> new SwarmTaskLeaseBoard(128));
+    }
+
+    /** Short, path-checked repositioning with bounded leases and verified outcomes. */
     private final class HunterManeuverGoal extends Goal {
         private Path path;
+        private BlockPos destination;
         private long until;
         private Player opponent;
-        private boolean flanking;
+        private Maneuver planned;
+        private boolean leaseHeld;
+
         HunterManeuverGoal() { setFlags(EnumSet.of(Flag.MOVE, Flag.LOOK)); }
+
         @Override public boolean canUse() {
             long now = level().getGameTime();
             if (maneuver == Maneuver.PRESS || now < nextManeuverTick
+                    || (maneuver == Maneuver.FLANK && performanceMode == SwarmPerformanceGovernorPolicy.Mode.CRITICAL)
                     || !(getTarget() instanceof Player player) || !hasLineOfSight(player)
                     || !onGround()) return false;
             nextManeuverTick = now + 30;
@@ -1289,43 +1488,100 @@ public final class PlayerHunter extends Monster implements RangedAttackMob {
             if (away.horizontalDistanceSqr() < 0.01) return false;
             Vec3 side = new Vec3(-away.z, 0, away.x);
             double sign = (squadSlot & 1) == 0 ? 1 : -1;
-            Vec3 first = maneuver == Maneuver.RETREAT ? away.scale(4)
+            boolean retreat = maneuver == Maneuver.RETREAT;
+            Vec3 first = retreat ? away.scale(4)
                     : side.scale(2.5 * sign).subtract(away.scale(1.5));
-            Vec3 second = maneuver == Maneuver.RETREAT ? away.scale(3).add(side.scale(sign))
-                    : side.scale(1.5 * sign).subtract(away.scale(1.5));
-            for (Vec3 offset : new Vec3[]{first, second}) {
-                BlockPos feet = BlockPos.containing(position().add(offset));
-                if (!level().hasChunkAt(feet) || !level().hasChunkAt(feet.below())
-                        || !level().getBlockState(feet.below()).blocksMotion()
-                        || !level().getBlockState(feet).isAir()
-                        || !level().getBlockState(feet.above()).isAir()
-                        || !level().getFluidState(feet).isEmpty()) continue;
+            Vec3 second = retreat ? away.scale(3).add(side.scale(sign))
+                    : side.scale(-2.5 * sign).subtract(away.scale(1.5));
+            // In constrained mode defer only optional flank queries, never retreat.
+            int attempts = !retreat && performanceMode != SwarmPerformanceGovernorPolicy.Mode.NORMAL ? 1 : 2;
+            Vec3[] offsets = {first, second};
+            int attemptedQueries = 0;
+            for (int i = 0; i < attempts; i++) {
+                BlockPos feet = BlockPos.containing(position().add(offsets[i]));
+                long key = feet.asLong();
+                var state = classifyLocalCell(feet);
+                if (state == SwarmLocalEnvironmentMemory.Traversability.UNKNOWN) environmentMemory.invalidate(key);
+                else environmentMemory.observe(key, state, 1.0, now);
+                if (state != SwarmLocalEnvironmentMemory.Traversability.CLEAR) continue;
+                // Recently failed paths suppress optional retries, but never override fresh safety.
+                if (!retreat && failedRouteMemory.get(key, now) != null) continue;
+                // Do not let a full lease table block emergency retreat.
+                boolean claimed = !retreat && maneuverLeases().tryClaim(key, getUUID(), now, 25);
+                if (!retreat && !claimed) { leaseConflicts++; continue; }
+                routeQueries++;
+                attemptedQueries++;
                 Path candidate = getNavigation().createPath(feet, 0);
                 if (candidate != null && candidate.canReach()) {
                     path = candidate;
+                    destination = feet;
+                    leaseHeld = claimed;
                     opponent = player;
+                    planned = maneuver;
                     return true;
                 }
+                if (claimed) maneuverLeases().release(key, getUUID());
+                routeRejected++;
+                if (!retreat && performanceMode != SwarmPerformanceGovernorPolicy.Mode.CRITICAL)
+                    failedRouteMemory.observe(key, SwarmLocalEnvironmentMemory.Traversability.BLOCKED, 1.0, now);
+                recordRouteOutcome(retreat ? EXPERIENCE_RETREAT_KEY : EXPERIENCE_FLANK_KEY, false, now);
+            }
+            if (!retreat && attemptedQueries > 0) {
+                nextFlankTick = now + HunterEncounterPolicy.flankCooldown(
+                        experienceMemory.estimate(EXPERIENCE_FLANK_KEY, now), performanceMode);
             }
             return false;
         }
+
         @Override public void start() {
-            flanking = maneuver == Maneuver.FLANK;
             until = level().getGameTime() + 18;
             getNavigation().moveTo(path, 1.15);
         }
+
         @Override public boolean canContinueToUse() {
             return opponent != null && opponent == getTarget() && opponent.isAlive()
-                    && maneuver != Maneuver.PRESS && level().getGameTime() < until
-                    && !getNavigation().isDone();
+                    && hasLineOfSight(opponent) && maneuver == planned
+                    && level().getGameTime() < until && !getNavigation().isDone()
+                    && (planned != Maneuver.FLANK || getHealth() / Math.max(1.0F, getMaxHealth()) >= 0.40);
         }
+
         @Override public void tick() {
-            if (opponent != null) getLookControl().setLookAt(opponent, 30.0F, 30.0F);
+            if (opponent != null && hasLineOfSight(opponent))
+                getLookControl().setLookAt(opponent, 30.0F, 30.0F);
         }
+
         @Override public void stop() {
-            if (flanking) nextFlankTick = level().getGameTime() + 60;
-            getNavigation().stop(); path = null; opponent = null;
+            long now = level().getGameTime();
+            if (destination != null) {
+                if (leaseHeld) maneuverLeases().release(destination.asLong(), getUUID());
+                boolean arrived = position().distanceToSqr(Vec3.atBottomCenterOf(destination)) <= 2.25;
+                if (arrived) {
+                    routeArrivals++;
+                    failedRouteMemory.invalidate(destination.asLong());
+                    recordRouteOutcome(planned == Maneuver.FLANK ? EXPERIENCE_FLANK_KEY : EXPERIENCE_RETREAT_KEY,
+                            true, now);
+                } else {
+                    // Target changes, visibility loss, survival preemption and timeouts
+                    // are not evidence of impassable terrain.
+                    routeInterrupted++;
+                }
+            }
+            if (planned == Maneuver.FLANK) {
+                var estimate = experienceMemory.estimate(EXPERIENCE_FLANK_KEY, now);
+                nextFlankTick = now + HunterEncounterPolicy.flankCooldown(estimate, performanceMode);
+            }
+            getNavigation().stop();
+            path = null;
+            destination = null;
+            opponent = null;
+            planned = null;
+            leaseHeld = false;
         }
+    }
+
+    private void recordRouteOutcome(long key, boolean success, long now) {
+        if (performanceMode != SwarmPerformanceGovernorPolicy.Mode.CRITICAL)
+            experienceMemory.recordVerifiedOutcome(key, success, now);
     }
 
     @Override
