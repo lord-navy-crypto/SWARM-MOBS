@@ -18,6 +18,7 @@ public final class SwarmExperienceMemory {
         long lastUpdatedTick;
         Entry(double initial, long tick) {
             successRate = initial;
+            observations = 1;
             lastUpdatedTick = tick;
         }
     }
