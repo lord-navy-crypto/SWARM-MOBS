@@ -110,5 +110,5 @@ public final class SwarmPerformanceGovernorPolicy {
         return "optional work backlog pressure";
     }
     
-    private SwarmPerformanceGovernorPolicy() {}
+    public SwarmPerformanceGovernorPolicy() {}
 }
