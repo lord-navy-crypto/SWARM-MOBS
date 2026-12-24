@@ -34,16 +34,17 @@ final class SwarmTaskLeaseBoardTest {
     }
 
     @Test
-    void leaseMemoryRemainsBounded() {
+    void leaseMemoryRemainsBoundedWithoutEvictingActiveClaims() {
         var board = new SwarmTaskLeaseBoard(2);
         UUID owner = UUID.randomUUID();
         board.tryClaim(1, owner, 1, 100);
         board.tryClaim(2, owner, 2, 100);
-        board.tryClaim(3, owner, 3, 100);
+        assertFalse(board.tryClaim(3, owner, 3, 100));
 
         assertEquals(2, board.size(4));
-        assertNull(board.get(1, 4));
-        assertNotNull(board.get(3, 4));
+        assertNotNull(board.get(1, 4));
+        assertNotNull(board.get(2, 4));
+        assertNull(board.get(3, 4));
     }
 
     @Test
