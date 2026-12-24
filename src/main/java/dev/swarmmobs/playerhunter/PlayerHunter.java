@@ -1426,12 +1426,12 @@ public final class PlayerHunter extends Monster implements RangedAttackMob {
                     : side.scale(1.5 * sign).subtract(away.scale(1.5));
             for (Vec3 offset : new Vec3[]{first, second}) {
                 BlockPos feet = BlockPos.containing(position().add(offset));
-                if (!level().hasChunkAt(feet) || !level().hasChunkAt(feet.below())
+                if (!level().hasChunkAt(feet) || !level().hasChunkAt(feet.below())) continue;
+                if (isRememberedHazardousCell(feet, now)
                         || !level().getBlockState(feet.below()).blocksMotion()
                         || !level().getBlockState(feet).isAir()
                         || !level().getBlockState(feet.above()).isAir()
-                        || !level().getFluidState(feet).isEmpty()
-                        || isRememberedHazardousCell(feet, now)) continue;
+                        || !level().getFluidState(feet).isEmpty()) continue;
                 Path candidate = getNavigation().createPath(feet, 0);
                 if (candidate != null && candidate.canReach()) {
                     path = candidate;
